@@ -10,8 +10,8 @@ import (
 
 // Badge byte sequences: blue "he", red "en".
 const (
-	heBadge = "\x1b[0;34mhe\x1b[0m"
-	enBadge = "\x1b[0;31men\x1b[0m"
+	heBadge = "\x1b[0;38;2;30;80;255mhe\x1b[0m"
+	enBadge = "\x1b[0;38;2;230;25;25men\x1b[0m"
 )
 
 func TestLanguageBadgeRestoresTextAndCursor(t *testing.T) {

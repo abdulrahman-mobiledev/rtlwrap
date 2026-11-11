@@ -256,9 +256,9 @@ func (e *Engine) render() error {
 	label, color := "", ""
 	switch e.language {
 	case "he":
-		label, color = "he", "34" // blue
+		label, color = "he", "38;2;30;80;255" // truecolor blue; palette 34 is theme-dependent (renders light blue)
 	case "en":
-		label, color = "en", "31" // red
+		label, color = "en", "38;2;230;25;25" // truecolor red; palette 31 is theme-dependent (renders orange)
 	}
 	// The label follows the terminal caret, or the caret a TUI draws itself
 	// after hiding the terminal's (kiro-cli). The drawn caret is display-only:
