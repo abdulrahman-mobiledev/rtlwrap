@@ -73,6 +73,28 @@ its original name. The packages on the original project's
 [Releases](https://github.com/Har2yQn78/rtlwrap/releases) page do not include
 the changes above.
 
+## Required font
+
+Use **Vazir Code Hack** in your terminal. `rtlwrap` puts the letters in the right
+order; the font draws them. The picture above uses this font, and others may show
+gaps between letters or uneven columns.
+
+1. Download [`fonts/Vazir-Code-Hack.ttf`](fonts/Vazir-Code-Hack.ttf) and open it to
+   install it. If you cloned this repository, on macOS you can run:
+
+   ```sh
+   cp fonts/Vazir-Code-Hack.ttf ~/Library/Fonts/
+   ```
+
+2. Select it in your terminal. In Warp: **Settings → Appearance → Text**, then
+   choose `Vazir Code Hack` as the terminal font.
+
+The font is by Saber Rastikerdar and
+[is no longer developed](https://github.com/rastikerdar/vazir-code-font), so a
+copy of its last release (v1.1.2) is kept here, unmodified, with its
+[license](fonts/LICENSE-Vazir-Code.txt) and that of the
+[Hack font](fonts/LICENSE-Hack.md) it includes.
+
 ## Usage
 
 Put `rtlwrap` in front of any command you want RTL-corrected:
@@ -220,3 +242,5 @@ discuss a change, or send a pull request. Please run `go vet ./...` and
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The font in `fonts/` is not covered by it and has [its own licenses](#required-font).
