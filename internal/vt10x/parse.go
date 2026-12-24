@@ -13,9 +13,16 @@ func (t *State) parse(c rune) {
 	}
 	// TODO: update selection; see st.c:2450
 
+	if t.joinPrevious(c) {
+		return
+	}
 	if t.mode&ModeWrap != 0 && t.cur.State&cursorWrapNext != 0 {
 		t.lines[t.cur.Y][t.cur.X].Mode |= attrWrap
 		t.newline(true)
+	}
+	wide := isWide(c) && t.cols > 1
+	if wide && t.mode&ModeWrap != 0 && t.cur.X == t.cols-1 {
+		t.newline(true) // a wide character never straddles the right edge
 	}
 
 	if t.mode&ModeInsert != 0 && t.cur.X+1 < t.cols {
@@ -24,6 +31,10 @@ func (t *State) parse(c rune) {
 	}
 
 	t.setChar(c, &t.cur.Attr, t.cur.X, t.cur.Y)
+	if wide && t.cur.X+1 < t.cols {
+		t.moveTo(t.cur.X+1, t.cur.Y)
+		t.setChar(WideTail, &t.cur.Attr, t.cur.X, t.cur.Y)
+	}
 	if t.cur.X+1 < t.cols {
 		t.moveTo(t.cur.X+1, t.cur.Y)
 	} else {

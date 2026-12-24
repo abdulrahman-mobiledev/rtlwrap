@@ -5,6 +5,10 @@ rendering for terminal applications that don't support it.** It is not a claim
 that RTL renders perfectly everywhere. This document lists what it does not do,
 so the project's promises stay defensible.
 
+> **Local build:** rows take their direction from their first word by default;
+> `--rtl` selects the forced direction that upstream documentation describes as
+> the default. The keyboard-language badge is off.
+
 ## Rendering — not fixable by rtlwrap
 
 - **Letters have a small gap between them (not seamlessly cursive).**
@@ -112,14 +116,20 @@ pending frame after one second or at EOF; application-requested cursor hiding
 is preserved until shutdown. Programs without these markers continue rendering
 on each write. Regression coverage is in `internal/wrap/dispatch_test.go`.
 
+A row framed by table lines keeps its column order and borders; each cell is
+shaped, and right-aligned when it is RTL, on its own.
+
+Numbers with their signs, ranges, dates and arithmetic, and code tokens such as
+`foo()` or `/usr/bin`, are ordered as single units, which departs from the
+Unicode algorithm on purpose. In right-to-left text a forward arrow (`→`) is
+drawn as `←` unless the row shows other arrows; copying restores the original
+when the row is still in the store.
+
 **Remaining gaps:**
 
 - **Right alignment counts runes, not cells**, so a right-aligned row holding
   CJK or emoji ends one column short per wide rune (same missing width math as
   the cursor gap below).
-- **Cursor position in a reshaped RTL row** can sit one cell off per lam-alef
-  ligature to its left (the zero-width filler is stripped from display but not
-  yet subtracted from the cursor column).
 - **Anchoring to the current line** relies on a cursor-position report
   (`ESC [ 6 n`) at startup. A terminal that does not answer within 250 ms leaves
   rtlwrap anchored at the top row, and output can then paint over lines the
@@ -169,9 +179,9 @@ that flag fails before starting the child if restoration cannot start.
   are left unchanged. Multiline selections are matched row by row; they do not
   reconstruct logical paragraphs across terminal wrapping or rectangular
   selections.
-- Rows with unsupported shaping mappings, including absorbed Arabic ligature
-  fillers, are skipped. Existing wide-character and grapheme rendering limits
-  also apply to copying.
+- A line holding Arabic presentation forms that no retained row matches is
+  recomputed instead: exact for plain Arabic, a best guess for a line mixing
+  directions. Its table cells may differ from the source in padding.
 - Foreground application checks do not identify the terminal tab or the source
   of a clipboard write. Identical text copied in another tab can match cached
   output. Run only one restoration-enabled wrapper per terminal application to
@@ -205,9 +215,7 @@ broken).
 - **Known dumb (use rtlwrap here): Ghostty, Warp, foot, xterm, GNOME Terminal,
   Konsole, VS Code's terminal.** These do no bidi, so rtlwrap's visual output
   renders correctly.
-- **Warp punctuation exception:** Warp does not reorder RTL text, but its text
-  renderer still mirrors paired punctuation from the already-visual row.
-  rtlwrap pre-compensates using the bidi levels of that visual row. A blanket
-  disabling of FriBidi mirroring breaks some brackets in LTR-base mixed lines.
+- **Warp punctuation:** releases up to autumn 2026 mirrored paired punctuation
+  themselves. Current ones do not; set `RTLWRAP_PREMIRROR=1` for an old one.
 - There is **no reliable auto-detection** of a terminal's bidi support, so
   rtlwrap cannot disable itself. Pick the wrapper based on the terminal.

@@ -75,13 +75,13 @@ func TestShapeMultiline(t *testing.T) {
 
 func TestShapeCompensatesForWarpPunctuationMirroring(t *testing.T) {
 	logical := "דיוק מילים (WER): כמה מילים"
-	t.Setenv("TERM_PROGRAM", "")
+	t.Setenv("RTLWRAP_PREMIRROR", "")
 	standard := "םילימ המכ :(WER) םילימ קויד"
 	if got := Shape(logical); got != standard {
 		t.Errorf("standard mirrored punctuation:\n got %q\nwant %q", got, standard)
 	}
 
-	t.Setenv("TERM_PROGRAM", "WarpTerminal")
+	t.Setenv("RTLWRAP_PREMIRROR", "1")
 	want := "םילימ המכ :)WER( םילימ קויד"
 	if got := Shape(logical); got != want {
 		t.Errorf("Warp mirrored punctuation compensation:\n got %q\nwant %q", got, want)
@@ -103,9 +103,9 @@ func TestWarpCompensationMatchesStandardVisual(t *testing.T) {
 		"operator הוא אופיר (שם), reviewedBy נדרש",
 	}
 	for _, logical := range cases {
-		t.Setenv("TERM_PROGRAM", "")
+		t.Setenv("RTLWRAP_PREMIRROR", "")
 		want := Shape(logical)
-		t.Setenv("TERM_PROGRAM", "WarpTerminal")
+		t.Setenv("RTLWRAP_PREMIRROR", "1")
 		got := simulateWarpMirroring(Shape(logical))
 		if got != want {
 			t.Errorf("Warp display mismatch for %q:\n got %q\nwant %q", logical, got, want)

@@ -8,92 +8,185 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 )
 
 const (
-	maxRows     = 512
+	maxRows     = 2048
 	maxRowRunes = 8192
 	filler      = '\ufeff'
 )
 
-// Store retains a small recent history of safely invertible rendered rows.
-// Its zero value is usable but retains no rows; construct it with New.
+// Store retains a recent history of invertible rendered rows. Its zero value is
+// usable but retains no rows; construct it with New.
 type Store struct {
 	mu    sync.RWMutex
 	limit int
-	rows  []row // oldest first
+	seq   uint64
+	rows  map[string]*row
 }
 
 type row struct {
 	logical         []rune
-	visual          []rune
-	visualToLogical []int
+	visual          []rune // as painted: no ligature fillers
+	visualToLogical []int  // -1 for a blank added by the renderer
+	absorbed        []bool // logical runes painted as part of the next one
+	seen            uint64
 }
 
 // New returns a Store retaining at most limit recent distinct rows. Very large
 // limits are capped so a hostile or unusually long terminal stream cannot turn
 // clipboard restoration into unbounded memory retention.
 func New(limit int) *Store {
-	if limit < 0 {
-		limit = 0
-	}
-	if limit > maxRows {
-		limit = maxRows
-	}
-	return &Store{limit: limit}
+	limit = min(max(limit, 0), maxRows)
+	return &Store{limit: limit, rows: make(map[string]*row, limit)}
 }
 
-// Add records one logical/rendered row when its map is a safe one-to-one
-// inversion. Rows containing the renderer's FEFF ligature fillers are skipped:
-// those fillers are deliberately not rendered as text and therefore cannot be
-// matched safely against clipboard contents.
+// Add records one logical/rendered row when every character painted can be
+// traced to its source. visual may hold the renderer's FEFF ligature fillers,
+// which are not painted, and blanks it added, mapped to -1.
 func (s *Store) Add(logical []rune, visual []rune, visualToLogical []int) {
-	if s == nil {
+	if s == nil || s.limit == 0 || len(logical) == 0 || len(logical) > maxRowRunes {
 		return
 	}
+	key := string(logical) + "\x00" + string(visual)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.limit == 0 {
+	s.seq++
+	// The renderer calls Add for every row on every frame, so the usual
+	// duplicate path avoids map validation and copies.
+	if r := s.rows[key]; r != nil {
+		r.seen = s.seq
 		return
 	}
-	for i := range s.rows {
-		if sameRowInput(s.rows[i], logical, visual, visualToLogical) {
-			duplicate := s.rows[i]
-			copy(s.rows[i:], s.rows[i+1:])
-			s.rows[len(s.rows)-1] = duplicate
-			return
+	r, ok := newRow(logical, visual, visualToLogical)
+	if !ok {
+		return
+	}
+	r.seen = s.seq
+	if len(s.rows) >= s.limit {
+		oldest := ""
+		var seen uint64
+		for k, r := range s.rows {
+			if seen == 0 || r.seen < seen {
+				oldest, seen = k, r.seen
+			}
+		}
+		delete(s.rows, oldest)
+	}
+	s.rows[key] = r
+}
+
+// recent returns the retained rows, newest first.
+func (s *Store) recent() []row {
+	s.mu.RLock()
+	rows := make([]row, 0, len(s.rows))
+	for _, r := range s.rows {
+		rows = append(rows, *r)
+	}
+	s.mu.RUnlock()
+	sort.Slice(rows, func(i, j int) bool { return rows[i].seen > rows[j].seen })
+	return rows
+}
+
+// RestoreShaped restores a selection Restore refused, provided it holds Arabic
+// presentation forms: those prove it is rendered text, so leaving it alone would
+// certainly paste backwards. Lines still in the store are restored from it, any
+// other rendered line is recomputed, and the rest are kept. matched reports
+// whether the store recognized a line, i.e. whether this session drew the text.
+func (s *Store) RestoreShaped(text string) (restored string, matched, changed bool) {
+	if s == nil || strings.IndexFunc(text, shape.IsShaped) < 0 {
+		return text, false, false
+	}
+	restored, matched, _ = s.restoreShaped(text)
+	return restored, matched, restored != text
+}
+
+func (s *Store) restoreShaped(text string) (restored string, matched, exact bool) {
+	rows := s.recent()
+	exact = true
+	var out strings.Builder
+	for rest := text; ; {
+		line, ending, tail := splitLine(rest)
+		if strings.IndexFunc(line, shape.IsRTL) < 0 {
+			if same, ok := restorePaddedLine(line, rows); ok {
+				line = same
+			}
+		} else if logical, ok := selected(line, rows); ok {
+			line, matched = logical, true
+		} else if strings.IndexFunc(line, shape.IsShaped) >= 0 {
+			exact = false
+			line = trimMargin(line, shape.Unshape(line))
+		}
+		out.WriteString(line)
+		out.WriteString(ending)
+		if tail == "" {
+			break
+		}
+		rest = tail
+	}
+	return out.String(), matched, exact
+}
+
+// selected returns the source characters of the newest row showing line. The
+// characters of a selection crossing a direction change are not adjacent in the
+// source; they are still returned in reading order.
+func selected(line string, rows []row) (string, bool) {
+	core := trimExternalSpaces(line)
+	for _, candidate := range []string{line, core} {
+		needle := []rune(candidate)
+		for _, r := range rows {
+			best := ""
+			for start := 0; start+len(needle) <= len(r.visual); start++ {
+				if !sameRunes(r.visual[start:start+len(needle)], needle) {
+					continue
+				}
+				text, adjacent := r.source(start, len(needle))
+				if adjacent {
+					return text, true
+				}
+				if best == "" {
+					best = text
+				}
+			}
+			if best != "" {
+				return best, true
+			}
+		}
+		if core == line {
+			break
 		}
 	}
-	// Check for an existing row first. The renderer calls Add for every row on
-	// every frame, so the usual duplicate path avoids map validation and copies.
-	if !validRow(logical, visual, visualToLogical) {
-		return
+	return "", false
+}
+
+// trimMargin drops the margin of a right-aligned row, which is not text.
+func trimMargin(line, logical string) string {
+	if strings.HasPrefix(line, " ") && !strings.HasPrefix(logical, " ") {
+		return strings.TrimRight(logical, " ")
 	}
-	r := row{
-		logical:         append([]rune(nil), logical...),
-		visual:          append([]rune(nil), visual...),
-		visualToLogical: append([]int(nil), visualToLogical...),
-	}
-	if len(s.rows) == s.limit {
-		copy(s.rows, s.rows[1:])
-		s.rows[len(s.rows)-1] = r
-		return
-	}
-	s.rows = append(s.rows, r)
+	return logical
 }
 
 // Restore restores each nonblank clipboard line only when every exact visual
 // substring match has the same contiguous logical source interval. It preserves
 // the original line endings, blank lines, trailing newline, and selected
-// padding. If a selection is already known to occur in logical text, it is
+// padding, except the margin of a right-aligned Arabic row, which is not text.
+// If a selection is already known to occur in logical text, it is
 // treated as ambiguous rather than risking corruption from a visual collision.
 func (s *Store) Restore(text string) (string, bool) {
 	if s == nil || text == "" {
 		return text, false
 	}
-	s.mu.RLock()
-	rows := append([]row(nil), s.rows...)
-	s.mu.RUnlock()
+	if strings.IndexFunc(text, shape.IsShaped) >= 0 {
+		restored, _, exact := s.restoreShaped(text)
+		if !exact || restored == text {
+			return text, false
+		}
+		return restored, true
+	}
+	rows := s.recent()
 	if len(rows) == 0 {
 		return text, false
 	}
@@ -130,37 +223,85 @@ func (s *Store) Restore(text string) (string, bool) {
 	return result, true
 }
 
-func validRow(logical, visual []rune, m []int) bool {
-	if len(logical) == 0 || len(logical) != len(visual) || len(visual) != len(m) || len(logical) > maxRowRunes {
-		return false
+func newRow(logical, visual []rune, m []int) (*row, bool) {
+	if len(visual) != len(m) {
+		return nil, false
 	}
+	r := &row{logical: append([]rune(nil), logical...), absorbed: make([]bool, len(logical))}
 	seen := make([]bool, len(logical))
-	for i, logicalIndex := range m {
-		if visual[i] == filler || logicalIndex < 0 || logicalIndex >= len(logical) || seen[logicalIndex] {
-			return false
+	fillers := 0
+	for i, li := range m {
+		if visual[i] == filler {
+			fillers++
+			continue
 		}
-		seen[logicalIndex] = true
+		if li == -1 && visual[i] == ' ' {
+			r.visual = append(r.visual, ' ')
+			r.visualToLogical = append(r.visualToLogical, -1)
+			continue
+		}
+		if li < 0 || li >= len(logical) || seen[li] {
+			return nil, false
+		}
+		seen[li] = true
+		r.visual = append(r.visual, visual[i])
+		r.visualToLogical = append(r.visualToLogical, li)
+		// The lam is the nearest letter before the alef; marks can follow it.
+		if shape.IsLamAlef(visual[i]) && !shape.IsLamAlef(logical[li]) {
+			lam := li - 1
+			for lam >= 0 && logical[lam] != 'ل' {
+				lam--
+			}
+			if lam < 0 {
+				return nil, false
+			}
+			r.absorbed[lam] = true
+		}
 	}
-	return true
+	for li, ok := range seen {
+		if ok == r.absorbed[li] { // unaccounted for, or painted twice
+			return nil, false
+		}
+		if r.absorbed[li] {
+			fillers--
+		}
+	}
+	return r, fillers == 0
 }
 
-func sameRowInput(r row, logical, visual []rune, m []int) bool {
-	return sameRunes(r.logical, logical) && sameRunes(r.visual, visual) && sameInts(r.visualToLogical, m)
+// source returns the source text of a run of painted cells, in source order,
+// and whether it was contiguous there.
+func (r row) source(start, length int) (string, bool) {
+	var indices []int
+	for x := start; x < start+length; x++ {
+		li := r.visualToLogical[x]
+		if li < 0 {
+			continue
+		}
+		indices = append(indices, li)
+		if shape.IsLamAlef(r.visual[x]) {
+			for lam := li - 1; lam >= 0; lam-- {
+				if r.absorbed[lam] {
+					indices = append(indices, lam)
+					break
+				}
+			}
+		}
+	}
+	if len(indices) == 0 {
+		return "", false
+	}
+	sort.Ints(indices)
+	adjacent := true
+	text := make([]rune, len(indices))
+	for i, li := range indices {
+		text[i] = r.logical[li]
+		adjacent = adjacent && li == indices[0]+i
+	}
+	return string(text), adjacent
 }
 
 func sameRunes(a, b []rune) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func sameInts(a, b []int) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -207,7 +348,7 @@ func restoreLine(selected []rune, rows []row) (string, bool, bool) {
 			if !sameRunes(r.visual[start:start+len(selected)], selected) {
 				continue
 			}
-			logical, ok := mappedInterval(r, start, len(selected))
+			logical, ok := r.source(start, len(selected))
 			if !ok {
 				// The bytes do match a rendered row, but this particular selection
 				// cannot describe one logical interval. Do not let another row make
@@ -265,17 +406,6 @@ func trimExternalSpaces(line string) string {
 		end--
 	}
 	return line[start:end]
-}
-
-func mappedInterval(r row, start, length int) (string, bool) {
-	indices := append([]int(nil), r.visualToLogical[start:start+length]...)
-	sort.Ints(indices)
-	for i := 1; i < len(indices); i++ {
-		if indices[i] != indices[0]+i {
-			return "", false
-		}
-	}
-	return string(r.logical[indices[0] : indices[len(indices)-1]+1]), true
 }
 
 func containsRunes(haystack, needle []rune) bool {

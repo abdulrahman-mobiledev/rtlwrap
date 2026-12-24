@@ -138,3 +138,61 @@ func TestStopWaitsForWorkerExit(t *testing.T) {
 		t.Fatal("stop returned before worker closed source")
 	}
 }
+
+func TestFallbackWaitsForAnExactWatcher(t *testing.T) {
+	for _, tc := range []struct {
+		matched bool
+		polls   int
+	}{{true, matchedDelay}, {false, foreignDelay}} {
+		s := newDelaySource("visual")
+		w := &watcher{source: s, restore: func(t string) (string, bool) { return t, false },
+			fallback: func(string) (string, bool, bool) { return "logical", tc.matched, true }}
+		if err := w.poll(); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < tc.polls; i++ {
+			if s.text != "visual" {
+				t.Fatalf("matched=%v: replaced after %d polls", tc.matched, i)
+			}
+			_ = w.poll()
+		}
+		if s.text != "logical" {
+			t.Fatalf("matched=%v: not replaced", tc.matched)
+		}
+		// Another watcher's or user's copy cancels a pending replacement.
+		s = newDelaySource("visual")
+		w.source, w.lastChangeCount = s, 0
+		_ = w.poll()
+		s.text, s.count = "other", s.count+1
+		w.fallback = nil
+		for i := 0; i < 5; i++ {
+			_ = w.poll()
+		}
+		if s.text != "other" {
+			t.Fatalf("newer copy overwritten with %q", s.text)
+		}
+	}
+}
+
+type delaySource struct {
+	text  string
+	count int64
+}
+
+func newDelaySource(text string) *delaySource { return &delaySource{text, 1} }
+func (s *delaySource) snapshot() (clipboardSample, error) {
+	return clipboardSample{changeCount: s.count}, nil
+}
+func (s *delaySource) foreground() (bool, error) { return true, nil }
+func (s *delaySource) textIfCurrent(c int64) (clipboardSample, bool, error) {
+	return clipboardSample{c, s.text, true}, c == s.count, nil
+}
+func (s *delaySource) replaceIfCurrent(c int64, text string) (int64, bool, error) {
+	if c != s.count {
+		return s.count, false, nil
+	}
+	s.text = text
+	s.count++
+	return s.count, true, nil
+}
+func (s *delaySource) close() {}

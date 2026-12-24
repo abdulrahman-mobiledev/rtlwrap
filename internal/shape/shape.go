@@ -83,6 +83,16 @@ func ShapeRunesLayout(logical []rune) (visual []rune, visualToLogical []int, rtl
 // ShapeRunesLayoutWithRTL applies an explicit RTL base to mixed-language rows,
 // preserving the visual mapping used for colors, copying, and caret placement.
 func ShapeRunesLayoutWithRTL(logical []rune, forceRTL bool) (visual []rune, visualToLogical []int, rtl bool, carets []int) {
+	visual, visualToLogical, rtl, carets = LayoutUnmirrored(logical, forceRTL)
+	MirrorForHost(visual)
+	return
+}
+
+// LayoutUnmirrored is ShapeRunesLayoutWithRTL without the host's mirroring
+// correction, for callers assembling one row from several independently shaped
+// pieces. The host resolves mirroring over the whole row, so they must pass the
+// assembled row to MirrorForHost.
+func LayoutUnmirrored(logical []rune, forceRTL bool) (visual []rune, visualToLogical []int, rtl bool, carets []int) {
 	if len(logical) == 0 {
 		return nil, nil, false, []int{0}
 	}
@@ -96,22 +106,14 @@ func ShapeRunesLayoutWithRTL(logical []rune, forceRTL bool) (visual []rune, visu
 			}
 		}
 	}
-	vis, _ := fribidi.LogicalToVisual(fribidi.DefaultFlags, neutralizeBraille(logical), &base)
+	hints := bidiHints(logical, base == fribidi.ParType(fribidi.RTL), false)
+	vis, _ := fribidi.LogicalToVisual(fribidi.DefaultFlags, hints, &base)
 	for x, li := range vis.VisualToLogical {
-		if isBraille(logical[li]) {
+		if hints[li] != logical[li] {
 			vis.Str[x] = logical[li]
 		}
 	}
-	// Warp does not reorder RTL text, but its text renderer still mirrors paired
-	// punctuation according to levels resolved from the bytes it receives. Those
-	// bytes are already in visual order here, so pre-mirror exactly the glyphs
-	// Warp will mirror on that second pass. Disabling FriBidi mirroring globally
-	// is insufficient: in an LTR paragraph, the two sides of an RTL parenthesis
-	// pair can resolve to different levels and leave a pair such as (עברית) with
-	// one backwards side.
-	if os.Getenv("TERM_PROGRAM") == "WarpTerminal" {
-		preMirrorForWarp(vis.Str)
-	}
+	turnArrows(logical, &vis)
 	carets = make([]int, len(logical)+1)
 	for x, li := range vis.VisualToLogical {
 		carets[li] = x
@@ -125,29 +127,24 @@ func ShapeRunesLayoutWithRTL(logical []rune, forceRTL bool) (visual []rune, visu
 	return vis.Str, vis.VisualToLogical, base.IsRtl(), carets
 }
 
+// MirrorForHost corrects a visual row for a host that mirrors punctuation itself.
+//
+// Warp releases up to autumn 2026 did not reorder RTL text but did mirror paired
+// punctuation, by levels resolved from the already-visual bytes. Current ones
+// (checked on v0.2026.11.18) paint every character as sent, so compensating
+// would itself turn brackets around. RTLWRAP_PREMIRROR=1 restores it.
+func MirrorForHost(visual []rune) {
+	if os.Getenv("RTLWRAP_PREMIRROR") == "1" {
+		preMirrorForWarp(visual)
+	}
+}
+
 // Terminal programs draw spinners, charts, and animated dots with Braille
 // patterns, which Unicode classifies as strong LTR. Codex, for example, animates
 // dots in blank cells beside its prompt; a dot landing between "›" and typed
 // Hebrew would flip the row to LTR for one frame and move the caret across the
 // screen. Resolve them as neutral graphics, like box drawing. U+2500 is a
 // non-mirrored, non-joining ON character, so it changes only the bidi class.
-func neutralizeBraille(logical []rune) []rune {
-	var out []rune
-	for i, r := range logical {
-		if !isBraille(r) {
-			continue
-		}
-		if out == nil {
-			out = append([]rune(nil), logical...)
-		}
-		out[i] = '─'
-	}
-	if out == nil {
-		return logical
-	}
-	return out
-}
-
 func isBraille(r rune) bool { return r >= 0x2800 && r <= 0x28ff }
 
 func preMirrorForWarp(visual []rune) {

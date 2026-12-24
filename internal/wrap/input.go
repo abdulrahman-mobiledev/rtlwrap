@@ -186,6 +186,12 @@ func visualArrows(b []byte, c *termstate.Caret, swap bool) ([]byte, *termstate.C
 			c = &termstate.Caret{Map: c.Map, X: c.X + n}
 		} else if c == nil {
 			out = append(out, transformInput(b[i:i+3], swap)...)
+		} else if c.X == len(c.Map)-1 { // leaving the row: next line, or accept a suggestion
+			out = append(out, 0x1b, b[i+1], 'C')
+			c = nil
+		} else if c.X == 0 {
+			out = append(out, 0x1b, b[i+1], 'D')
+			c = nil
 		}
 		start = i + 3
 		i += 2

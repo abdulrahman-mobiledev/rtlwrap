@@ -18,6 +18,7 @@ const (
 	attrItalic
 	attrBlink
 	attrWrap
+	attrDim
 )
 
 const (
@@ -64,6 +65,7 @@ const (
 
 type Glyph struct {
 	Char   rune
+	Comb   string // zero-width characters modifying Char
 	Mode   int16
 	FG, BG Color
 }
@@ -266,6 +268,7 @@ func (t *State) setChar(c rune, attr *Glyph, x, y int) {
 	}
 	t.changed |= ChangedScreen
 	t.dirty[y] = true
+	t.splitWide(x, y)
 	t.lines[y][x] = *attr
 	t.lines[y][x].Char = c
 	//if t.options.BrightBold && attr.Mode&attrBold != 0 && attr.FG < 8 {
@@ -636,11 +639,13 @@ func (t *State) setAttr(attr []int) {
 		a := attr[i]
 		switch a {
 		case 0:
-			t.cur.Attr.Mode &^= attrReverse | attrUnderline | attrBold | attrItalic | attrBlink
+			t.cur.Attr.Mode &^= attrReverse | attrUnderline | attrBold | attrItalic | attrBlink | attrDim
 			t.cur.Attr.FG = DefaultFG
 			t.cur.Attr.BG = DefaultBG
 		case 1:
 			t.cur.Attr.Mode |= attrBold
+		case 2:
+			t.cur.Attr.Mode |= attrDim
 		case 3:
 			t.cur.Attr.Mode |= attrItalic
 		case 4:
@@ -650,7 +655,7 @@ func (t *State) setAttr(attr []int) {
 		case 7:
 			t.cur.Attr.Mode |= attrReverse
 		case 21, 22:
-			t.cur.Attr.Mode &^= attrBold
+			t.cur.Attr.Mode &^= attrBold | attrDim
 		case 23:
 			t.cur.Attr.Mode &^= attrItalic
 		case 24:

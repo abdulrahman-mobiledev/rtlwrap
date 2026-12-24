@@ -252,7 +252,8 @@ func TestArrowNavigationVisualDirection(t *testing.T) {
 						out := string(translate([]byte{0x1b, '[', key}))
 						n, ok := caret.Step(dx)
 						if !ok {
-							if out != "" {
+							leaving := x == len(runes) && out == "\x1b[C" || x == 0 && out == "\x1b[D"
+							if out != "" && !leaving {
 								t.Errorf("caret %d key %c: at visual edge, want empty suppressed output, got %q", x, key, out)
 							}
 							continue

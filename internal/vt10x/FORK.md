@@ -20,4 +20,9 @@ Local changes:
   too. Upstream ran Claude Code's kitty keyboard sequences (`CSI > 5 u`,
   `CSI < u`, `CSI ? u`) as DECRC, moving the cursor to a stale saved row.
 
+- `width.go`: double-width characters take two cells (the second holds
+  `WideTail`) and zero-width ones are kept in `Glyph.Comb` of the cell they
+  modify, so columns agree with the program and the real terminal.
+- `attrDim`: SGR 2 is tracked, and cleared by SGR 22.
+
 Nothing else is modified.

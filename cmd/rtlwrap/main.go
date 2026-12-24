@@ -14,7 +14,9 @@ var version = "dev"
 
 func main() {
 	args := os.Args[1:]
-	options := wrap.Options{}
+	// Rows keep the direction of their first word: forcing RTL would turn around
+	// English and code lines that merely contain an Arabic word.
+	options := wrap.Options{AutoDirection: true}
 	for len(args) > 0 {
 		consumed := true
 		switch args[0] {

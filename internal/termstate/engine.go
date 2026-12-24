@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 
 	"github.com/Har2yQn78/rtlwrap/internal/vt10x"
-
-	"github.com/Har2yQn78/rtlwrap/internal/shape"
 )
 
 // vt10x attribute bits (mirrors the unexported consts in vt10x/state.go).
@@ -20,6 +18,7 @@ const (
 	attrBold      = 1 << 2
 	attrItalic    = 1 << 4
 	attrBlink     = 1 << 5
+	attrDim       = 1 << 7
 )
 
 // Engine feeds child output into a vt10x virtual terminal and renders the grid
@@ -226,8 +225,8 @@ func (e *Engine) render() error {
 		}
 	}
 
-	caretMaps := make([][]int, rows) // logical insertion boundaries to visual columns
-	pads := make([]int, rows)        // per-row left pad of a right-aligned RTL row
+	caretMaps := make([]rowCarets, rows) // logical insertion boundaries to visual columns
+	pads := make([]int, rows)            // per-row left pad of a right-aligned RTL row
 	for y := 0; y < rows; y++ {
 		line, carets, pad := e.renderRow(y, cols)
 		caretMaps[y], pads[y] = carets, pad
@@ -245,12 +244,12 @@ func (e *Engine) render() error {
 	cur := e.vt.Cursor()
 	cx := cur.X
 	if cur.Y >= 0 && cur.Y < rows {
-		cx = visualX(caretMaps[cur.Y], cur.X, cols) + pads[cur.Y]
+		cx = visualX(caretMaps[cur.Y].cells, cur.X, cols) + pads[cur.Y]
 		cx = min(max(cx, 0), cols-1)
 	}
 	var caret *Caret
 	if e.vt.CursorVisible() && cur.Y >= 0 && cur.Y < rows {
-		caret = &Caret{Map: caretMaps[cur.Y], X: cur.X}
+		caret = caretMaps[cur.Y].caret(cur.X)
 	}
 	e.caret.Store(caret)
 	label, color := "", ""
@@ -266,7 +265,7 @@ func (e *Engine) render() error {
 	bx, by, shown := cx, cur.Y, e.vt.CursorVisible()
 	if !shown {
 		if fx, fy, ok := e.drawnCaret(cols, rows); ok {
-			bx = min(max(visualX(caretMaps[fy], fx, cols)+pads[fy], 0), cols-1)
+			bx = min(max(visualX(caretMaps[fy].cells, fx, cols)+pads[fy], 0), cols-1)
 			by, shown = fy, true
 		}
 	}
@@ -307,7 +306,7 @@ func (e *Engine) drawnCaret(cols, rows int) (x, y int, ok bool) {
 
 // renderRow builds the SGR-encoded visual string for grid row y and returns it
 // with that row's logical insertion-boundary map.
-func (e *Engine) renderRow(y, cols int) (string, []int, int) {
+func (e *Engine) renderRow(y, cols int) (string, rowCarets, int) {
 	cells := make([]vt10x.Glyph, cols)
 	for x := 0; x < cols; x++ {
 		cells[x] = e.vt.Cell(x, y)
@@ -335,48 +334,64 @@ func (e *Engine) renderRow(y, cols int) (string, []int, int) {
 // line is printed pad cells in from the left so it ends at the right edge,
 // which is where a bidi-aware renderer puts an RTL paragraph. The pad is a
 // cursor-forward move over the just-cleared row, so it paints nothing itself.
-func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int) (string, []int, int) {
+func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int) (string, rowCarets, int) {
 	type attr struct {
 		fg, bg vt10x.Color
 		mode   int16
 	}
-	logical := make([]rune, cols)
-	attrs := make([]attr, cols)
-	used := minUsed
+	// One entry per character: a double-width character's second cell is not
+	// text, and zero-width marks travel with the character they modify.
+	var (
+		logical []rune
+		combs   []string
+		widths  []int
+		attrs   []attr
+		starts  []int // first cell of each character
+		used    int   // characters, not cells
+	)
 	for x := 0; x < cols; x++ {
 		g := vt10x.Glyph{FG: vt10x.DefaultFG, BG: vt10x.DefaultBG}
 		if x < len(cells) {
 			g = cells[x]
 		}
-		r := g.Char
-		if r == 0 {
-			r = ' '
+		w := 1
+		if g.Char == 0 || g.Char == vt10x.WideTail { // tail without its head
+			g.Char = ' '
 		}
-		logical[x] = r
-		attrs[x] = attr{g.FG, g.BG, g.Mode}
-		if r != ' ' || g.BG != vt10x.DefaultBG || g.Mode&(attrUnderline|attrReverse) != 0 {
-			used = max(used, x+1)
+		if x+1 < cols && x+1 < len(cells) && cells[x+1].Char == vt10x.WideTail {
+			w = 2
 		}
+		logical = append(logical, g.Char)
+		combs = append(combs, g.Comb)
+		widths = append(widths, w)
+		attrs = append(attrs, attr{g.FG, g.BG, g.Mode})
+		starts = append(starts, x)
+		if x < minUsed || g.Char != ' ' || g.BG != vt10x.DefaultBG || g.Mode&(attrUnderline|attrReverse) != 0 {
+			used = len(logical)
+		}
+		x += w - 1
 	}
 
-	vis, v2l, rtl, carets := shape.ShapeRunesLayoutWithRTL(logical[:used], e.forceRTL)
+	l := layoutRow(logical[:used], combs, e.forceRTL)
 	if e.rowObserver != nil {
-		e.rowObserver(logical[:used], vis, v2l)
+		e.rowObserver(l.withCombs(logical[:used], combs))
 	}
-	// The dropped tail has no map entries: visualX maps it to itself, and an
-	// identity tail would make the end of RTL text look LTR to Caret.
 
-	// Width in cells of what is actually painted: the U+FEFF fillers below
-	// occupy none. ponytail: no wide-rune math (see shape.ShapeRunes), so a
-	// row holding CJK or emoji right-aligns a cell short per wide rune.
+	// Columns of the characters actually painted. An absorbed lam occupies none.
+	at := make([]int, len(l.visual))
 	width := 0
-	for _, r := range vis {
-		if r != '\ufeff' {
+	for i, li := range l.toLogical {
+		at[i] = width
+		switch {
+		case l.visual[i] == filler:
+		case li < 0:
 			width++
+		default:
+			width += widths[li]
 		}
 	}
 	pad := 0
-	if rtl && width < cols {
+	if l.rtl && width < cols {
 		pad = cols - width
 	}
 
@@ -385,26 +400,39 @@ func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int) (string, []
 		fmt.Fprintf(&sb, "\x1b[%dC", pad)
 	}
 	last := attr{fg: ^vt10x.Color(0)} // impossible value forces first SGR emit
-	for i, r := range vis {
-		if r == '\ufeff' { // lam-alef filler: no cell, keeps the map 1:1
+	exact := true                     // the host agrees where the cursor is
+	for i, r := range l.visual {
+		if r == filler { // lam-alef filler: no cell, keeps the map 1:1
 			continue
 		}
-		a := attrs[v2l[i]]
-		if a != last {
+		li := l.toLogical[i]
+		src := li
+		if li < 0 {
+			src = l.blank[i]
+		}
+		if a := attrs[src]; a != last {
 			sb.WriteString(sgr(a.fg, a.bg, a.mode))
 			last = a
 		}
+		if !exact {
+			// Terminals disagree on emoji and mark widths; restate the column so
+			// a disagreement cannot shift the rest of the row.
+			fmt.Fprintf(&sb, "\x1b[%dG", pad+at[i]+1)
+			exact = true
+		}
 		sb.WriteRune(r)
+		if li >= 0 {
+			comb := l.comb(i, combs)
+			sb.WriteString(comb)
+			exact = widths[li] == 1 && comb == ""
+		}
 	}
 	sb.WriteString("\x1b[0m")
-	return sb.String(), carets, pad
+
+	return sb.String(), l.carets(at, starts, widths, cols), pad
 }
 
 // visualX maps a logical column to its visual column in a reshaped row.
-//
-// ponytail: does not subtract stripped U+FEFF fillers to the cursor's left, so
-// in a row containing lam-alef ligatures the cursor can sit one cell off per
-// ligature. Rare; fix by counting skipped fillers when it actually bites.
 func visualX(carets []int, logicalX, cols int) int {
 	if logicalX >= 0 && logicalX < len(carets) {
 		return min(carets[logicalX], cols-1)
@@ -419,6 +447,9 @@ func sgr(fg, bg vt10x.Color, mode int16) string {
 	p := []string{"0"}
 	if mode&attrBold != 0 {
 		p = append(p, "1")
+	}
+	if mode&attrDim != 0 {
+		p = append(p, "2")
 	}
 	if mode&attrItalic != 0 {
 		p = append(p, "3")

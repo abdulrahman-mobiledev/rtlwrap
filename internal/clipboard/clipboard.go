@@ -17,7 +17,12 @@ const (
 // Start watches new plain-text clipboard values. It ignores the clipboard value
 // that existed at startup. restore receives a new value and returns a replacement
 // only when it should be copied back. Calling stop waits for the watcher to exit.
-func Start(restore func(string) (string, bool)) (stop func(), err error) {
+//
+// fallback, if set, is offered a value restore refused, and reports a
+// replacement, whether its own session drew the text, and whether to write it.
+// It runs a little later, and later still for text it did not draw: every tab
+// has a watcher, and the one that can restore exactly must get there first.
+func Start(restore func(string) (string, bool), fallback Fallback) (stop func(), err error) {
 	if restore == nil {
 		return nil, errors.New("clipboard: restore function is required")
 	}
@@ -26,13 +31,21 @@ func Start(restore func(string) (string, bool)) (stop func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	w := watcher{source: source, restore: restore}
+	w := &watcher{source: source, restore: restore, fallback: fallback}
 	if err := w.initialize(); err != nil {
 		source.close()
 		return nil, err
 	}
-	return startSource(source, restore, pollInterval), nil
+	return run(w, pollInterval), nil
 }
+
+// Fallback restores text that could not be restored exactly.
+type Fallback func(text string) (replacement string, matched, changed bool)
+
+const (
+	matchedDelay = 1 // polls
+	foreignDelay = 3
+)
 
 type clipboardSample struct {
 	changeCount int64
@@ -56,6 +69,10 @@ type watcher struct {
 	restore         func(string) (string, bool)
 	lastChangeCount int64
 	ownChangeCount  int64
+
+	fallback     Fallback
+	pending      string // replacement waiting for a more exact watcher
+	pendingPolls int
 }
 
 func (w *watcher) initialize() error {
@@ -73,8 +90,19 @@ func (w *watcher) poll() error {
 		return err
 	}
 	if sample.changeCount == w.lastChangeCount {
-		return nil
+		if w.pendingPolls == 0 {
+			return nil
+		}
+		if w.pendingPolls--; w.pendingPolls > 0 {
+			return nil
+		}
+		foreground, err := w.source.foreground()
+		if err != nil || !foreground {
+			return err
+		}
+		return w.replace(sample.changeCount, w.pending)
 	}
+	w.pending, w.pendingPolls = "", 0
 	w.lastChangeCount = sample.changeCount
 	if sample.changeCount == w.ownChangeCount {
 		w.ownChangeCount = 0
@@ -90,10 +118,25 @@ func (w *watcher) poll() error {
 	}
 
 	replacement, changed := w.restore(sample.text)
-	if !changed || len(replacement) > maxTextBytes {
+	if changed {
+		return w.replace(sample.changeCount, replacement)
+	}
+	if w.fallback != nil {
+		if replacement, matched, changed := w.fallback(sample.text); changed {
+			w.pending, w.pendingPolls = replacement, foreignDelay
+			if matched {
+				w.pendingPolls = matchedDelay
+			}
+		}
+	}
+	return nil
+}
+
+func (w *watcher) replace(changeCount int64, text string) error {
+	if len(text) > maxTextBytes {
 		return nil
 	}
-	newChangeCount, replaced, err := w.source.replaceIfCurrent(sample.changeCount, replacement)
+	newChangeCount, replaced, err := w.source.replaceIfCurrent(changeCount, text)
 	if err != nil || !replaced {
 		return err
 	}
@@ -103,9 +146,13 @@ func (w *watcher) poll() error {
 }
 
 func startSource(source clipboardSource, restore func(string) (string, bool), interval time.Duration) func() {
+	return run(&watcher{source: source, restore: restore}, interval)
+}
+
+func run(w *watcher, interval time.Duration) func() {
+	source := w.source
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	w := &watcher{source: source, restore: restore}
 	go func() {
 		defer close(done)
 		defer source.close()
