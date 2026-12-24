@@ -8,11 +8,102 @@ Many terminal applications display Persian, Arabic, and Hebrew backwards or with
 
 rtlwrap fixes this by sitting between the application and your terminal. It works without modifying either one.
 
-Just run:
+[بالعربي](#التسطيب-بالعربي)
 
-rtlwrap <command>
+![The same Arabic text in Warp without and with rtlwrap](pics/ArabicDemo.png)
 
-and the output is rendered correctly.
+The same text in Warp. **Left:** without `rtlwrap`, Arabic letters run backwards
+and do not join. **Right:** with it, the text reads correctly, the table keeps
+its columns, and numbers and code stay as written.
+
+## Install
+
+On a Mac with [Warp](https://www.warp.dev), paste this into the terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abdulrahman-mobiledev/rtlwrap/main/install.sh | sh
+```
+
+Open a new tab and type `claude` as usual. Arabic now works by default, with no
+need to type `rtlwrap`.
+
+The installer:
+
+- puts the program in `~/.local/bin/rtlwrap`;
+- installs the **Cairo Code** font and selects it in Warp;
+- adds a few lines to your shell file (`~/.zshrc`, or `~/.bash_profile` for bash)
+  so that `claude` and `codex` run through `rtlwrap` in Warp. Scripts, pipes and
+  other terminals are not affected.
+
+It keeps a copy of each settings file it changes, ending in `.before-rtlwrap`.
+It needs macOS 13 or later, and has been tested on Apple silicon only.
+
+**Update:** run the same command again, then restart any open `claude`.
+
+**Uninstall:** this puts your font and shell file back as they were.
+
+```sh
+~/.local/bin/rtlwrap --uninstall
+```
+
+If the font does not change after installing, quit Warp and open it again. Warp
+draws tab titles in its own font and has no setting for it, so Cairo Code appears
+everywhere except there.
+
+### Horizontal tabs instead of vertical
+
+To move Warp's tabs from the side back to the top:
+
+1. Open **Settings → Appearance → Tabs**.
+2. Turn off **Use vertical tab layout**.
+
+Or let the installer do it:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abdulrahman-mobiledev/rtlwrap/main/install.sh | sh -s -- --horizontal-tabs
+```
+
+### Build from source
+
+For Linux, or to change the code. You need [Go](https://go.dev/dl/), and on macOS
+the Xcode command line tools.
+
+```sh
+git clone https://github.com/abdulrahman-mobiledev/rtlwrap.git
+cd rtlwrap
+go build -o rtlwrap ./cmd/rtlwrap
+./rtlwrap claude
+```
+
+`./rtlwrap --setup` then does what the installer does, using this copy of the
+program. `go install` does not work with this fork's address, because the module
+keeps its original name.
+
+## التسطيب بالعربي
+
+<div dir="rtl">
+
+البرنامج ده بيخلّي العربي يظهر صح في Claude Code جوه Warp على الماك: الكلام والجداول والأرقام والنسخ.
+
+**التسطيب:** انسخ السطر ده في Warp ودوس Enter:
+
+</div>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/abdulrahman-mobiledev/rtlwrap/main/install.sh | sh
+```
+
+<div dir="rtl">
+
+بعدها افتح تاب جديد واكتب `claude` زي ما انت متعود. الخط والإعدادات بيتظبطوا لوحدهم.
+
+- **التحديث:** شغّل نفس السطر تاني، واقفل `claude` وافتحه.
+- **الإزالة:** شغّل `~/.local/bin/rtlwrap --uninstall` وكل حاجة ترجع زي ما كانت.
+- **الخط ما اتغيرش؟** اقفل Warp وافتحه تاني.
+- **التابات فوق بدل الجنب:** من Settings ← Appearance ← Tabs، اقفل **Use vertical tab layout**.
+- **النسخ:** استنى نص ثانية بين النسخ واللصق.
+
+</div>
 
 ## About this fork
 
@@ -33,14 +124,6 @@ Arabic in Claude Code on Warp for macOS, which is where it has been tested:
 Two defaults differ from ofirmgr's version: a row takes its direction from its
 first word (`--rtl` forces RTL), and the keyboard-language label is off.
 
-## Demo
-
-![The same Arabic text in Warp without and with rtlwrap](pics/ArabicDemo.png)
-
-The same file printed in Warp. **Left:** without `rtlwrap`, Arabic letters run
-backwards and do not join. **Right:** with `rtlwrap`, the text reads correctly,
-the table keeps its columns, and numbers and code stay as written.
-
 ## Why
 
 Many terminal programs emit RTL text in logical order and assume the terminal
@@ -55,49 +138,26 @@ programs read correctly in a plain terminal.
 - Windows: not tested yet. It relies on a Unix PTY, so it is unlikely to work
   as-is on Windows.
 
-## Install
+## Font
 
-Build this fork from source. You need [Go](https://go.dev/dl/), and on macOS the
-Xcode command line tools for the copy feature.
+`rtlwrap` puts the letters in the right order; the font draws them. The installer
+includes **Cairo Code**, made for this project: the Arabic of
+[Cairo](https://fonts.google.com/specimen/Cairo) fitted to a terminal's fixed
+letter width, with the Latin letters of Hack. Cairo itself is not fixed-width, so
+its letters would overlap or leave gaps in a terminal.
 
-```sh
-git clone --branch arabic-tables-copy https://github.com/abdulrahman-mobiledev/rtlwrap.git
-cd rtlwrap
-go build -o rtlwrap ./cmd/rtlwrap
-```
+To use it elsewhere, open [`fonts/Cairo-Code.ttf`](fonts/Cairo-Code.ttf) to install
+it and choose `Cairo Code` in your terminal's settings. [`fonts/build.py`](fonts/build.py)
+shows how it is made.
 
-Then move the `rtlwrap` binary somewhere on your `PATH`.
-
-`go install` does not work with this fork's address, because the module keeps
-its original name. The packages on the original project's
-[Releases](https://github.com/Har2yQn78/rtlwrap/releases) page do not include
-the changes above.
-
-## Required font
-
-Use **Vazir Code Hack** in your terminal. `rtlwrap` puts the letters in the right
-order; the font draws them. The picture above uses this font, and others may show
-gaps between letters or uneven columns.
-
-1. Download [`fonts/Vazir-Code-Hack.ttf`](fonts/Vazir-Code-Hack.ttf) and open it to
-   install it. If you cloned this repository, on macOS you can run:
-
-   ```sh
-   cp fonts/Vazir-Code-Hack.ttf ~/Library/Fonts/
-   ```
-
-2. Select it in your terminal. In Warp: **Settings → Appearance → Text**, then
-   choose `Vazir Code Hack` as the terminal font.
-
-The font is by Saber Rastikerdar and
-[is no longer developed](https://github.com/rastikerdar/vazir-code-font), so a
-copy of its last release (v1.1.2) is kept here, unmodified, with its
-[license](fonts/LICENSE-Vazir-Code.txt) and that of the
-[Hack font](fonts/LICENSE-Hack.md) it includes.
+It builds on [Vazir Code Hack](https://github.com/rastikerdar/vazir-code-font) by
+Saber Rastikerdar. See the licenses of [Cairo](fonts/LICENSE-Cairo.txt),
+[Hack](fonts/LICENSE-Hack.md) and [Vazir Code](fonts/LICENSE-Vazir-Code.txt).
 
 ## Usage
 
-Put `rtlwrap` in front of any command you want RTL-corrected:
+After installing, `claude` and `codex` need nothing more. For any other command,
+put `rtlwrap` in front of it:
 
 ```sh
 rtlwrap <program> [args...]
@@ -106,17 +166,8 @@ rtlwrap <program> [args...]
 Examples:
 
 ```sh
-rtlwrap claude
-rtlwrap codex
+rtlwrap git log
 rtlwrap antigravity
-```
-
-Or, if you built the binary locally and did not put it on your `PATH`:
-
-```sh
-./rtlwrap claude
-./rtlwrap codex
-./rtlwrap antigravity
 ```
 
 Everything the program prints is reshaped. What you type is sent through
@@ -144,12 +195,7 @@ English-only rows are never affected. See
 
 Terminal selection normally copies rtlwrap's visual character order, which
 appears reversed when pasted into an application with native RTL support.
-Local macOS builds with cgo enabled restore original text automatically:
-
-```sh
-CGO_ENABLED=1 go build -o rtlwrap ./cmd/rtlwrap
-./rtlwrap <program> [args...]
-```
+On macOS, rtlwrap restores the original text automatically.
 
 Select and copy normally. While the hosting terminal is in the foreground,
 rtlwrap watches for new plain-text clipboard contents and matches selections
@@ -164,8 +210,7 @@ bounded and kept only in memory. It requires macOS clipboard access; use
 `--no-restore-copy` to disable it. If restoration cannot start, rtlwrap reports
 the reason and still runs the program. Detection is asynchronous, so wait about half a second before
 pasting. See [copy limitations](docs/limitations.md#copy-and-paste).
-The current release configuration disables cgo, so those prebuilt binaries do
-not include this feature.
+Building without cgo leaves this feature out.
 
 ### Arrow-key navigation
 
@@ -243,4 +288,4 @@ discuss a change, or send a pull request. Please run `go vet ./...` and
 
 MIT. See [LICENSE](LICENSE).
 
-The font in `fonts/` is not covered by it and has [its own licenses](#required-font).
+The font in `fonts/` is not covered by it and has [its own licenses](#font).

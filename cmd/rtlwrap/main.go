@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 
+	"github.com/Har2yQn78/rtlwrap/internal/setup"
 	"github.com/Har2yQn78/rtlwrap/internal/wrap"
 )
 
@@ -14,6 +15,13 @@ var version = "dev"
 
 func main() {
 	args := os.Args[1:]
+	if len(args) > 0 && (args[0] == "--setup" || args[0] == "--uninstall") {
+		if err := runSetup(args); err != nil {
+			fmt.Fprintln(os.Stderr, "rtlwrap:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	// Rows keep the direction of their first word: forcing RTL would turn around
 	// English and code lines that merely contain an Arabic word.
 	options := wrap.Options{AutoDirection: true}
@@ -44,7 +52,7 @@ func main() {
 		args = args[1:]
 	}
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "usage: rtlwrap [--rtl | --auto-direction] [--no-restore-copy] [--no-swap-arrows] [--swap-arrows] [--] <command> [args...]")
+		fmt.Fprintln(os.Stderr, "usage: rtlwrap [--rtl | --auto-direction] [--no-restore-copy] [--no-swap-arrows] [--swap-arrows] [--] <command> [args...]\n       rtlwrap --setup [--horizontal-tabs] | --uninstall | --version")
 		os.Exit(2)
 	}
 	if args[0] == "--version" || args[0] == "-v" {
@@ -61,4 +69,19 @@ func main() {
 	}
 	fmt.Fprintln(os.Stderr, "rtlwrap:", err)
 	os.Exit(1)
+}
+
+func runSetup(args []string) error {
+	env, err := setup.Current()
+	if err != nil {
+		return err
+	}
+	if args[0] == "--uninstall" && len(args) == 1 {
+		return setup.Remove(env)
+	}
+	horizontal := len(args) == 2 && args[1] == "--horizontal-tabs"
+	if args[0] != "--setup" || len(args) > 1 && !horizontal {
+		return fmt.Errorf("unknown option %q", args[len(args)-1])
+	}
+	return setup.Install(env, horizontal)
 }

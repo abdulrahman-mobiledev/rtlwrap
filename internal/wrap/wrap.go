@@ -78,6 +78,8 @@ func RunWithOptions(argv []string, options Options) error {
 	}
 
 	c := exec.Command(argv[0], argv[1:]...)
+	// Text shaped twice is scrambled: tell shells inside not to wrap again.
+	c.Env = append(os.Environ(), "RTLWRAP_ACTIVE=1")
 	ptmx, err := pty.Start(c)
 	if err != nil {
 		return err
