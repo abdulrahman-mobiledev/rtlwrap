@@ -35,11 +35,11 @@ first word (`--rtl` forces RTL), and the keyboard-language label is off.
 
 ## Demo
 
-![rtlwrap before and after](pics/TestPic.png)
+![The same Arabic text in Warp without and with rtlwrap](pics/ArabicDemo.png)
 
-**Left:** Claude Code running through `rtlwrap` — Persian is displayed in the correct right-to-left order with proper Arabic letter joining.
-
-**Right:** The same output without `rtlwrap` — text appears in logical order, making Persian display backwards and unjoined.
+The same file printed in Warp. **Left:** without `rtlwrap`, Arabic letters run
+backwards and do not join. **Right:** with `rtlwrap`, the text reads correctly,
+the table keeps its columns, and numbers and code stay as written.
 
 ## Why
 
