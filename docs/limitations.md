@@ -5,10 +5,6 @@ rendering for terminal applications that don't support it.** It is not a claim
 that RTL renders perfectly everywhere. This document lists what it does not do,
 so the project's promises stay defensible.
 
-> **Local build:** rows take their direction from their first word by default;
-> `--rtl` selects the forced direction that upstream documentation describes as
-> the default. The keyboard-language badge is off.
-
 ## Rendering — not fixable by rtlwrap
 
 - **Letters have a small gap between them (not seamlessly cursive).**
@@ -47,10 +43,10 @@ full-width TUI box, for instance — has no room to shift and stays put, so text
 inside such a box is still left-aligned within it. The non-TTY fallback does
 not align at all.
 
-The default RTL mode overrides automatic direction on rows containing strong RTL characters,
-so English headings such as `Option A:` do not make Hebrew prose LTR. English-only
-rows remain automatic. `--auto-direction` restores first-strong-character direction
-detection; `--rtl` explicitly selects the default. The override applies to mixed-language UI and code rows
+By default a row takes its direction from its first strong character. `--rtl`
+overrides that on rows containing strong RTL characters, so English headings such
+as `Option A:` do not make Hebrew prose LTR; English-only rows remain automatic.
+`--auto-direction` explicitly selects the default. The override applies to mixed-language UI and code rows
 too; rtlwrap cannot identify prose from the terminal grid. Each physical row is
 still resolved independently: soft-wrapped paragraphs are not reconstructed,
 and an English-only continuation does not inherit RTL direction. In the non-TTY
@@ -79,10 +75,11 @@ forward moves the visual cursor left.
 While the caret is visible, rtlwrap translates each plain Left/Right Arrow into
 the number of logical moves that reaches the visually nearest caret position in
 that direction on the last rendered frame. This assumes the child moves one
-cell per logical arrow (no wide characters or soft-wrapped input) and that the
+character per logical arrow (no soft-wrapped input) and that the
 caret it shows is the insertion point. Keys repeated before the child's response renders continue from the predicted position.
 Run boundaries map directly to their glyph's visual column. At visual edges, outward
-arrows are suppressed so child line editors do not jump to disjoint buffer positions.
+arrows are suppressed so child line editors do not jump to disjoint buffer positions,
+except at the start or end of the text, where they pass through to leave the row.
 Modified arrows and Option/Alt word jumps are only swapped while the caret sits
 in RTL text; rtlwrap cannot infer application-specific word boundaries. When the
 caret is unknown (hidden cursor as in TUIs drawing their own caret, blank row,
@@ -127,9 +124,6 @@ when the row is still in the store.
 
 **Remaining gaps:**
 
-- **Right alignment counts runes, not cells**, so a right-aligned row holding
-  CJK or emoji ends one column short per wide rune (same missing width math as
-  the cursor gap below).
 - **Anchoring to the current line** relies on a cursor-position report
   (`ESC [ 6 n`) at startup. A terminal that does not answer within 250 ms leaves
   rtlwrap anchored at the top row, and output can then paint over lines the

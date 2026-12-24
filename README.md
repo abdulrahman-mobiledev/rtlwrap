@@ -14,6 +14,25 @@ rtlwrap <command>
 
 and the output is rendered correctly.
 
+## About this fork
+
+Based on [ofirmgr/rtlwrap](https://github.com/ofirmgr/rtlwrap), itself a fork of
+[Har2yQn78/rtlwrap](https://github.com/Har2yQn78/rtlwrap). It concentrates on
+Arabic in Claude Code on Warp for macOS, which is where it has been tested:
+
+- **Tables** keep their columns and borders. Each cell is laid out on its own,
+  and lam-alef (لا), emoji and diacritics no longer shift the row.
+- **Copying** gives back the original text for lines containing لا, for part of a
+  line, and for several lines at once.
+- **Numbers and code** stay in one piece inside Arabic: `20-30`, `2026-12-24`,
+  `100%`, `+20`, `foo()`, `/usr/bin`, `--flag`.
+- **Brackets** are no longer reversed in current Warp releases.
+- **Arrows** such as `→` point the way the Arabic text reads.
+- **Left and Right keys** cross لا and emoji as one character.
+
+Two defaults differ from ofirmgr's version: a row takes its direction from its
+first word (`--rtl` forces RTL), and the keyboard-language label is off.
+
 ## Demo
 
 ![rtlwrap before and after](pics/TestPic.png)
@@ -38,40 +57,21 @@ programs read correctly in a plain terminal.
 
 ## Install
 
-### With Go
+Build this fork from source. You need [Go](https://go.dev/dl/), and on macOS the
+Xcode command line tools for the copy feature.
 
 ```sh
-go install github.com/Har2yQn78/rtlwrap/cmd/rtlwrap@latest
-```
-
-This puts the `rtlwrap` binary in `$(go env GOPATH)/bin` (add it to your `PATH`).
-
-### Linux package (.deb / .rpm)
-
-Download the package for your distro from the
-[Releases](https://github.com/Har2yQn78/rtlwrap/releases) page. It installs the
-binary to `/usr/bin/rtlwrap`.
-
-```sh
-# Debian / Ubuntu
-sudo dpkg -i rtlwrap_*_linux_amd64.deb
-# Fedora / RHEL
-sudo rpm -i rtlwrap_*_linux_amd64.rpm
-```
-
-### Prebuilt binary
-
-Or download the `tar.gz` for your OS and architecture from the
-[Releases](https://github.com/Har2yQn78/rtlwrap/releases) page, extract it, and
-move the `rtlwrap` binary somewhere on your `PATH`.
-
-### From source
-
-```sh
-git clone https://github.com/Har2yQn78/rtlwrap.git
+git clone --branch arabic-tables-copy https://github.com/abdulrahman-mobiledev/rtlwrap.git
 cd rtlwrap
 go build -o rtlwrap ./cmd/rtlwrap
 ```
+
+Then move the `rtlwrap` binary somewhere on your `PATH`.
+
+`go install` does not work with this fork's address, because the module keeps
+its original name. The packages on the original project's
+[Releases](https://github.com/Har2yQn78/rtlwrap/releases) page do not include
+the changes above.
 
 ## Usage
 
@@ -97,28 +97,28 @@ Or, if you built the binary locally and did not put it on your `PATH`:
 ./rtlwrap antigravity
 ```
 
-Everything the program prints is reshaped; everything you type is sent through
-untouched.
+Everything the program prints is reshaped. What you type is sent through
+untouched, except the arrow keys [described below](#arrow-key-navigation).
 
-### Hebrew or Arabic prose with English headings
+A running program keeps the version it started with: restart it after updating.
 
-Rows containing Hebrew or Arabic text use RTL paragraph direction by default,
-including sentences beginning with an English prefix such as `Option A:`. Use:
+### Text direction
+
+Each row takes its direction from its first word: a row starting in Arabic or
+Hebrew is right-aligned, and one starting in English or code stays on the left.
+
+To make every row that contains Arabic or Hebrew right-to-left, including ones
+that start with an English prefix such as `Option A:`, use:
 
 ```sh
-rtlwrap claude
-rtlwrap codex
+rtlwrap --rtl claude
 ```
 
-English identifiers retain their internal order, colors and caret mappings follow
-the reordered text, and English-only rows keep automatic direction. Use
-`--auto-direction` to choose each row's direction from its first strong character
-instead. `--rtl` explicitly selects the default behavior; the last direction flag
-wins. Restart the wrapped program to change modes.
-This is a row-level override, not a Markdown prose detector: mixed-language code
-and UI rows also receive the override. See [rendering limits](docs/limitations.md#redraw-heavy--interactive-apps).
+This also turns around code and UI rows that merely contain an Arabic word.
+English-only rows are never affected. See
+[rendering limits](docs/limitations.md#redraw-heavy--interactive-apps).
 
-### Copy original Hebrew text on macOS
+### Copy original text on macOS
 
 Terminal selection normally copies rtlwrap's visual character order, which
 appears reversed when pasted into an application with native RTL support.
@@ -133,60 +133,28 @@ Select and copy normally. While the hosting terminal is in the foreground,
 rtlwrap watches for new plain-text clipboard contents and matches selections
 against its recent rendered rows. It restores the corresponding original
 character order, preserving English and numbers instead of reversing them.
-The existing clipboard is ignored at startup; unknown or ambiguous selections
-are left unchanged. Watching stops when the wrapped program exits.
+The existing clipboard is ignored at startup. Arabic that is no longer in that
+history is recomputed, which can misplace words in a line mixing Arabic and
+English; other unknown or ambiguous selections are left unchanged. Watching stops when the wrapped program exits.
 
 This feature reads and replaces matching system clipboard text. Its history is
 bounded and kept only in memory. It requires macOS clipboard access; use
 `--no-restore-copy` to disable it. If restoration cannot start, rtlwrap reports
-the reason and still runs the program. Detection is asynchronous, so an immediate paste can happen before
-restoration. See [copy limitations](docs/limitations.md#copy-and-paste).
+the reason and still runs the program. Detection is asynchronous, so wait about half a second before
+pasting. See [copy limitations](docs/limitations.md#copy-and-paste).
 The current release configuration disables cgo, so those prebuilt binaries do
 not include this feature.
 
-### Input-language label on macOS
+### Arrow-key navigation
 
-Local builds with cgo enabled show a compact `he` (Hebrew, blue) or `en`
-(English, red) on the terminal row above the blinking text caret. The label follows the
-visually reordered caret and checks a refreshed keyboard-language snapshot every
-150 ms, including while the child is idle. Restart the wrapped program after
-rebuilding `rtlwrap` to use it.
-
-The macOS command keeps its original main thread running a Core Foundation event
-loop, which delivers keyboard-source changes. `internal/inputlang` reads Carbon
-on that thread and publishes a snapshot for the terminal renderer. Replacing
-this with background Carbon polling alone can leave the startup language cached.
-When validating this integration, switch English/Hebrew/English while one wrapped
-process stays running and idle; checking only its startup label misses stale
-input-source state.
-
-The label uses baseline lowercase characters in two terminal cells to keep it
-close to the caret below. Terminal output cannot set a floating label's font size
-or position text between rows. It temporarily covers those cells and
-restores the underlying row when it moves or disappears. When a program hides
-the terminal cursor and draws its own caret as one reverse-video cell (kiro-cli),
-the label follows that cell; this drawn caret does not affect arrow-key handling.
-It hides for other languages, hidden cursors without exactly one reverse-video
-cell on screen, the top screen row, and pre-existing shell rows whose
-contents rtlwrap cannot restore. It is removed before scrolling, screen changes,
-and exit, and is excluded from the original-text copy history. A terminal's own
-selection can still include a currently visible label. Builds without cgo and
-non-macOS builds do not show it.
-
-After a terminal resize, a reflowed label can remain until the child repaints.
-rtlwrap discards its old label coordinates to avoid restoring text into the
-wrong row of the resized terminal.
-
-### Hebrew arrow-key navigation on macOS
-
-When typing Hebrew into terminal applications (such as Claude Code, Codex CLI,
+When typing Arabic or Hebrew into terminal applications (such as Claude Code, Codex CLI,
 Antigravity, or Cline), physical Left Arrow and Right Arrow keys can behave
 inverted because terminal line editors navigate logical buffer indices rather than
 visual screen columns.
 
 While the terminal caret is visible, rtlwrap turns each plain Left or Right
 Arrow into the logical moves that reach the visually adjacent caret position on
-the rendered row, so arrows move visually in Hebrew, English, and mixed
+the rendered row, so arrows move visually in Arabic, Hebrew, English, and mixed
 sentences whatever the keyboard layout. Modified arrows and Option/Alt word
 navigation are swapped while the caret sits in RTL text. When the caret is
 unknown (hidden cursor, blank row, non-TTY output), local macOS builds with cgo

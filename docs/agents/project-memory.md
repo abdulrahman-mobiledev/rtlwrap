@@ -1,5 +1,11 @@
 # Project memory
 
+> **This fork** differs from the notes below: `MirrorForHost` compensates for
+> bracket mirroring only with `RTLWRAP_PREMIRROR=1`, because Warp
+> v0.2026.11.18 paints brackets as sent (checked by screenshot, 2026-12-24);
+> first-word direction is the default (`cmd/rtlwrap/main.go`); and
+> `internal/wrap/wrap.go` does not start the keyboard-language label.
+
 Durable repository knowledge only. Re-check current code, config, and dirty state before treating
 anything here as current behavior.
 
