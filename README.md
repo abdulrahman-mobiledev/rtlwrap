@@ -14,7 +14,8 @@ rtlwrap fixes this by sitting between the application and your terminal. It work
 
 The same text in Warp. **Left:** without `rtlwrap`, Arabic letters run backwards
 and do not join. **Right:** with it, the text reads correctly, the table keeps
-its columns, and numbers and code stay as written.
+its borders, and numbers and code stay as written. (The picture is from an
+earlier version: the columns of an Arabic table now start at the right.)
 
 ## Install
 
@@ -111,7 +112,8 @@ Based on [ofirmgr/rtlwrap](https://github.com/ofirmgr/rtlwrap), itself a fork of
 [Har2yQn78/rtlwrap](https://github.com/Har2yQn78/rtlwrap). It concentrates on
 Arabic in Claude Code on Warp for macOS, which is where it has been tested:
 
-- **Tables** keep their columns and borders. Each cell is laid out on its own,
+- **Tables** with Arabic headers run from right to left, first column at the right;
+  tables with English headers stay as they are. Each cell is laid out on its own,
   and lam-alef (لا), emoji and diacritics no longer shift the row.
 - **Copying** gives back the original text for lines containing لا, for part of a
   line, and for several lines at once.

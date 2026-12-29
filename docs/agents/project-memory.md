@@ -116,3 +116,8 @@ document here.
   does not join) in RTL rows only. Rows without RTL text and with an `Auto` base must stay byte-identical;
   `TestArrowsLeaveEnglishAlone` guards it. Compared with the previous build on 85,028 real reply lines on
   2026-12-29, only Arabic rows with such an arrow changed.
+- Table columns: `Engine.frames` (`internal/termstate/columns.go`) groups rows into drawn tables and decides
+  one direction per table (`shape.TableRTL`); `rowLayout.mirror` swaps the cells. The decision is carried in
+  `aboveTable` once rows scroll away, and remembered by column positions for tables whose header is out of
+  sight. On 2026-12-29, of 1,355 real tables 72 were mirrored and none of the 864 without Arabic changed;
+  also seen with Claude Code 2.1.358 in a pty, not in a real Warp window.

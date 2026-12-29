@@ -124,7 +124,14 @@ pending frame after one second or at EOF; application-requested cursor hiding
 is preserved until shutdown. Programs without these markers continue rendering
 on each write. Regression coverage is in `internal/wrap/dispatch_test.go`.
 
-A row framed by table lines keeps its column order and borders; each cell is
+A table drawn with box lines runs from right to left when its header is Arabic
+(when it mixes languages, the other cells decide); quoted labels do not count. Its
+position on the screen does not change. Tables with merged cells, ASCII `|` tables
+and everything under `--auto-direction` keep the program's column order. A table
+copied after its rows have left the store, or from another session, comes back
+with its columns in the order shown.
+
+A row framed by table lines keeps its borders; each cell is
 shaped, and right-aligned when it is RTL, on its own.
 
 Numbers with their signs, ranges, dates and arithmetic, and code tokens such as

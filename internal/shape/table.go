@@ -1,6 +1,12 @@
 package shape
 
-import "github.com/benoitkugler/textprocessing/fribidi"
+import (
+	"regexp"
+	"strings"
+	"unicode"
+
+	"github.com/benoitkugler/textprocessing/fribidi"
+)
 
 // TableSeparators returns the indices of the column separators when row is a
 // table (or boxed) row holding RTL text, and nil otherwise.
@@ -70,4 +76,35 @@ func TreePrefix(row []rune) int {
 		}
 	}
 	return 0
+}
+
+var quotation = regexp.MustCompile(`«[^»]*(?:»|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)`)
+
+// TableRTL reports whether a table's columns run from right to left, given the
+// text of its header cells and of its other cells. The header decides; one
+// mixing languages, or without words, leaves it to the rest. Quoted labels say
+// nothing about the language of the table.
+func TableRTL(header, body []string) bool {
+	rtl, latin := countScripts(header)
+	if rtl > 0 && latin == 0 || rtl > latin {
+		return true
+	}
+	if rtl == 0 && latin > 0 {
+		return false
+	}
+	rtl, latin = countScripts(body)
+	return rtl > latin
+}
+
+// countScripts counts the cells holding RTL text and those holding only Latin.
+func countScripts(cells []string) (rtl, latin int) {
+	for _, cell := range cells {
+		cell = quotation.ReplaceAllString(cell, "")
+		if strings.IndexFunc(cell, IsRTL) >= 0 {
+			rtl++
+		} else if strings.IndexFunc(cell, unicode.IsLetter) >= 0 {
+			latin++
+		}
+	}
+	return rtl, latin
 }

@@ -13,6 +13,7 @@ type rowLayout struct {
 	blank     map[int]int // logical index whose attributes an added blank takes
 	rtl       bool        // the row is an RTL paragraph
 	endRTL    bool        // the last logical rune is RTL
+	mirrored  bool        // the columns of a table run from right to left
 }
 
 // layoutRow shapes and reorders a row. A table row is not a sentence: ordering
@@ -20,8 +21,14 @@ type rowLayout struct {
 // lam-alef ligature shorten it, each row differently. Its separators therefore
 // stay in place and each cell is laid out as its own paragraph, in a direction
 // chosen by policy. Any other row is part of a paragraph whose direction is base.
-func layoutRow(logical []rune, policy shape.Direction, base shape.Base) rowLayout {
+// frame holds the column lines of a row of a right-to-left table, else nil.
+func layoutRow(logical []rune, policy shape.Direction, base shape.Base, frame []int) rowLayout {
 	l := rowLayout{blank: map[int]int{}}
+	if frame != nil {
+		l.mirror(logical, policy, frame)
+		shape.MirrorForHost(l.visual)
+		return l
+	}
 	seps := shape.TableSeparators(logical)
 	if seps == nil {
 		// The branches of a tree line up between rows, so they stay in place too.
@@ -48,6 +55,34 @@ func layoutRow(logical []rune, policy shape.Direction, base shape.Base) rowLayou
 	}
 	shape.MirrorForHost(l.visual)
 	return l
+}
+
+// mirror lays out a table row with its first column at the right. Every cell
+// keeps its width, so the lines of all rows still meet.
+func (l *rowLayout) mirror(logical []rune, policy shape.Direction, frame []int) {
+	l.mirrored = true
+	keep := func(from, to int) {
+		for i := from; i < to; i++ {
+			l.visual = append(l.visual, logical[i])
+			l.toLogical = append(l.toLogical, i)
+		}
+	}
+	line := func(i int) {
+		r := logical[i]
+		if m, ok := mirroredLines[r]; ok {
+			r = m
+		}
+		l.visual = append(l.visual, r)
+		l.toLogical = append(l.toLogical, i)
+	}
+	last := len(frame) - 1
+	keep(0, frame[0])
+	line(frame[last])
+	for k := last; k > 0; k-- {
+		l.addCell(logical[frame[k-1]+1:frame[k]], frame[k-1]+1, policy)
+		line(frame[k-1])
+	}
+	keep(frame[last]+1, len(logical))
 }
 
 // add appends one paragraph and reports whether its base direction is RTL.
@@ -208,6 +243,9 @@ func (l *rowLayout) carets(at, starts, widths []int, cols int) rowCarets {
 		c.chars[used] = end + widths[last]
 		if l.endRTL {
 			c.chars[used] = end - 1
+		}
+		if l.mirrored {
+			c.chars[used] = c.start[used]
 		}
 		c.cells[c.start[used]] = c.chars[used]
 	}

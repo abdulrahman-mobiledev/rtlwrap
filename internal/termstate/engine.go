@@ -35,8 +35,10 @@ type Engine struct {
 	rowObserver  func(logical, visual []rune, visualToLogical []int)
 	language     string
 	direction    shape.Direction
-	above        *paragraph // the one the last row to scroll off belongs to, nil if none
-	badgeRow     int        // one-based; zero means no label is on screen
+	above        *paragraph  // the one the last row to scroll off belongs to, nil if none
+	aboveTable   *drawnTable // likewise
+	tables       map[string]bool
+	badgeRow     int // one-based; zero means no label is on screen
 	badgeLine    string
 	owned        []bool                // rows whose contents are known, excluding pre-existing shell output
 	synchronized bool                  // apply child updates without displaying an incomplete frame
@@ -141,8 +143,9 @@ func (e *Engine) seedPrev() {
 	defer e.vt.Unlock()
 	e.scrolled = nil
 	bases := e.bases(nil, e.cols, e.rows)
+	frames := e.frames(nil, e.cols, e.rows)
 	for y := 0; y < e.rows; y++ {
-		e.prev[y], _, _ = e.renderRow(y, e.cols, bases[y])
+		e.prev[y], _, _ = e.renderRow(y, e.cols, bases[y], frames[y])
 	}
 }
 
@@ -153,7 +156,7 @@ func (e *Engine) seedPrev() {
 func (e *Engine) Invalidate() {
 	e.prev = make([]string, e.rows)
 	e.owned = nil // The child explicitly took ownership of the whole screen.
-	e.above = nil
+	e.above, e.aboveTable = nil, nil
 }
 
 // Resize resizes the virtual terminal and forces a full repaint next render.
@@ -167,7 +170,7 @@ func (e *Engine) Resize(cols, rows int) {
 	e.cols, e.rows = cols, rows
 	e.prev = make([]string, rows)
 	e.scrolled = nil // the resize itself reflowed both screens
-	e.above = nil
+	e.above, e.aboveTable = nil, nil
 	if e.inline {
 		e.owned = make([]bool, rows)
 		// Take the reflowed grid as already on screen rather than repainting
@@ -214,9 +217,10 @@ func (e *Engine) render() error {
 	out := e.scrolled
 	e.scrolled = nil
 	bases := e.bases(out, cols, rows)
+	frames := e.frames(out, cols, rows)
 	if len(out) > 0 {
 		for i, cells := range out {
-			line, _, _ := e.renderCells(cells, cols, 0, bases[i])
+			line, _, _ := e.renderCells(cells, cols, 0, bases[i], frames[i])
 			if line != e.prev[0] { // already on the top row: no need to repaint
 				buf.WriteString("\x1b[1;1H\x1b[2K")
 				buf.WriteString(line)
@@ -234,7 +238,7 @@ func (e *Engine) render() error {
 	caretMaps := make([]rowCarets, rows) // logical insertion boundaries to visual columns
 	pads := make([]int, rows)            // per-row left pad of a right-aligned RTL row
 	for y := 0; y < rows; y++ {
-		line, carets, pad := e.renderRow(y, cols, bases[len(out)+y])
+		line, carets, pad := e.renderRow(y, cols, bases[len(out)+y], frames[len(out)+y])
 		caretMaps[y], pads[y] = carets, pad
 		if line == e.prev[y] {
 			continue
@@ -312,14 +316,14 @@ func (e *Engine) drawnCaret(cols, rows int) (x, y int, ok bool) {
 
 // renderRow builds the SGR-encoded visual string for grid row y and returns it
 // with that row's logical insertion-boundary map.
-func (e *Engine) renderRow(y, cols int, base shape.Base) (string, rowCarets, int) {
+func (e *Engine) renderRow(y, cols int, base shape.Base, frame []int) (string, rowCarets, int) {
 	cells := e.gridRow(y, cols)
 	// Spaces before the insertion point belong to the editable text, too.
 	minUsed := 0
 	if cur := e.vt.Cursor(); cur.Y == y {
 		minUsed = min(cur.X, cols)
 	}
-	return e.renderCells(cells, cols, minUsed, base)
+	return e.renderCells(cells, cols, minUsed, base, frame)
 }
 
 func (e *Engine) gridRow(y, cols int) []vt10x.Glyph {
@@ -345,7 +349,9 @@ func (e *Engine) gridRow(y, cols int) []vt10x.Glyph {
 // line is printed pad cells in from the left so it ends at the right edge,
 // which is where a bidi-aware renderer puts an RTL paragraph. The pad is a
 // cursor-forward move over the just-cleared row, so it paints nothing itself.
-func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int, base shape.Base) (string, rowCarets, int) {
+//
+// frame holds the columns of the lines of a right-to-left table, else nil.
+func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int, base shape.Base, frame []int) (string, rowCarets, int) {
 	type attr struct {
 		fg, bg vt10x.Color
 		mode   int16
@@ -383,7 +389,7 @@ func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int, base shape.
 		x += w - 1
 	}
 
-	l := layoutRow(logical[:used], e.direction, base)
+	l := layoutRow(logical[:used], e.direction, base, characters(frame, starts[:used]))
 	if e.rowObserver != nil {
 		e.rowObserver(l.withCombs(logical[:used], combs))
 	}
