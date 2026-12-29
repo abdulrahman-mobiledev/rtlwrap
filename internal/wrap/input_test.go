@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 	"github.com/Har2yQn78/rtlwrap/internal/termstate"
 )
 
@@ -242,7 +243,7 @@ func TestArrowNavigationVisualDirection(t *testing.T) {
 				runes := []rune(text)
 				for x := 0; x <= len(runes); x++ {
 					e := termstate.NewInline(io.Discard, 60, 2, 0)
-					e.SetRTL(true)
+					e.SetDirection(shape.AllRTL)
 					if _, err := e.Write([]byte(text + strings.Repeat("\b", len(runes)-x))); err != nil {
 						t.Fatal(err)
 					}

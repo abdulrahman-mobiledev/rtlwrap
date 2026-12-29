@@ -21,10 +21,10 @@ import (
 // for the next read or Close — acceptable for Phase 2 (scrolling text), fixed
 // properly by Phase 3 termstate.
 type pipe struct {
-	tk       parser.Tokenizer
-	text     []byte // accumulated TEXT awaiting a boundary
-	w        io.Writer
-	forceRTL bool
+	tk        parser.Tokenizer
+	text      []byte // accumulated TEXT awaiting a boundary
+	w         io.Writer
+	direction shape.Direction
 }
 
 func newPipe(w io.Writer) *pipe { return &pipe{w: w} }
@@ -42,7 +42,7 @@ func (p *pipe) Write(chunk []byte) (int, error) {
 			return 0, err
 		}
 	}
-	if !p.forceRTL && !hasRTL(p.text) { // forced direction needs the complete line
+	if p.direction != shape.AllRTL && !hasRTL(p.text) { // forced direction needs the complete line
 		if err := p.flushText(); err != nil {
 			return 0, err
 		}
@@ -72,7 +72,7 @@ func (p *pipe) flushText() error {
 	if len(p.text) == 0 {
 		return nil
 	}
-	_, err := io.WriteString(p.w, shape.ShapeWithRTL(string(p.text), p.forceRTL))
+	_, err := io.WriteString(p.w, shape.ShapeIn(string(p.text), p.direction))
 	p.text = p.text[:0]
 	return err
 }

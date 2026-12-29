@@ -16,6 +16,7 @@ import (
 const (
 	arabicNumber = '٠' // a unit ordered like a number: left to right, among RTL text
 	latinLetter  = 'a' // a unit ordered like a Latin word
+	arabicMark   = '؛' // ordered like an Arabic word, without joining its neighbours
 )
 
 const (
@@ -37,26 +38,25 @@ var (
 
 // bidiHints returns logical with characters replaced, one for one, by ones whose
 // bidi class gives the wanted order. Only the ordering may be taken from the
-// result: callers put the original characters back wherever it differs. forceRTL
+// result: callers put the original characters back wherever it differs. base
 // overrides the paragraph direction the text itself implies. visual
 // says the text is already in visual order, being turned back.
-func bidiHints(logical []rune, forceRTL, visual bool) []rune {
+func bidiHints(logical []rune, base Base, visual bool) []rune {
 	out := append([]rune(nil), logical...)
-	rtlBase, anyRTL := false, false
+	first, anyRTL := byte(0), false
 	for _, r := range logical {
-		if d := strong(r); d != 0 && !anyRTL {
-			rtlBase = rtlBase || d == 'A'
+		if first = strong(r); first != 0 {
 			break
 		}
 	}
-	rtlBase = rtlBase || forceRTL
+	rtlBase := base == RTL || first == 'A' && base == Auto
 	for i, r := range logical {
 		anyRTL = anyRTL || IsRTL(r)
 		if isBraille(r) {
 			out[i] = '─'
 		}
 	}
-	if !anyRTL {
+	if !anyRTL && base != RTL {
 		return out
 	}
 	for start := 0; start < len(logical); {
@@ -77,6 +77,9 @@ func bidiHints(logical []rune, forceRTL, visual bool) []rune {
 			}
 		}
 		start = end
+	}
+	if rtlBase || first == 'R' && base == Auto {
+		separateSteps(logical, out)
 	}
 
 	// Rune offsets of the byte offsets regexp reports.
@@ -196,6 +199,9 @@ func codeToken(word []rune) (from, to int) {
 	for to > from && strings.ContainsRune(".,:;!?…،؛؟│|", word[to-1]) {
 		to--
 	}
+	for from < to && strings.ContainsRune("،؛؟", word[from]) { // in visual order
+		from++
+	}
 	for changed := true; changed && to > from; {
 		changed = false
 		if c := closing(word[from]); c != 0 && count(word[from:to], word[from]) > count(word[from:to], c) {
@@ -231,6 +237,82 @@ func count(s []rune, r rune) (n int) {
 		}
 	}
 	return n
+}
+
+const leftArrows = "←⬅⇐⟵⟸"
+
+// separateSteps makes the left arrows of a right-to-left row separate what they
+// stand between, as in "افتح Settings ← General ← About". An arrow is neutral to
+// the Unicode algorithm, so between Latin names it joins them into one
+// left-to-right phrase and points from each step back at the previous one.
+//
+// Only an arrow standing alone between spaces is a step. A row that also shows
+// another arrow is naming directions or keys, and is left as it is, and so is
+// an English sentence that is right-to-left only for opening with an Arabic word.
+func separateSteps(logical, out []rune) {
+	for _, r := range logical {
+		if strings.ContainsRune("→↑↓↔➡⬆⬇⇒⟶⟹", r) {
+			return
+		}
+	}
+	if !strings.ContainsAny(string(logical), leftArrows) || englishProse(string(logical)) {
+		return
+	}
+	n := len(logical)
+	for i, r := range logical {
+		if !strings.ContainsRune(leftArrows, r) || i > 0 && logical[i-1] != ' ' || i+1 < n && logical[i+1] != ' ' {
+			continue
+		}
+		out[i] = arabicMark
+
+		// The phrase used to hold the edges of a step in place: the number in
+		// "23 files" and the dots of "Save As...".
+		j := i + 1
+		for j < n && logical[j] == ' ' {
+			j++
+		}
+		k := j
+		for k < n && (unicode.IsDigit(logical[k]) || k > j && strings.ContainsRune(" .,:/-%", logical[k])) {
+			k++
+		}
+		if k > j && k < n && strong(logical[k]) == 'L' {
+			for ; j < k; j++ {
+				out[j] = latinLetter
+			}
+		}
+		end := i
+		for end > 0 && logical[end-1] == ' ' {
+			end--
+		}
+		dots := end
+		for dots > 0 && strings.ContainsRune(".…!?", logical[dots-1]) {
+			dots--
+		}
+		if dots > 0 && strong(out[dots-1]) == 'L' {
+			for ; dots < end; dots++ {
+				out[dots] = latinLetter
+			}
+		}
+	}
+}
+
+// englishProse reports whether row is mostly an English sentence. Names of menus
+// and files hold an odd "to" or "from", a sentence several such words.
+func englishProse(row string) bool {
+	rtl, latin, english := 0, 0, map[string]bool{}
+	for _, word := range strings.Fields(row) {
+		word = strings.TrimFunc(word, func(r rune) bool { return !unicode.IsLetter(r) })
+		if englishWords[word] {
+			english[strings.ToLower(word)] = true
+		}
+		switch wordScript(word) {
+		case 'R':
+			rtl++
+		case 'L':
+			latin++
+		}
+	}
+	return len(english) >= 3 && latin > rtl
 }
 
 // Unicode mirrors brackets but not arrows: in right-to-left text the step after

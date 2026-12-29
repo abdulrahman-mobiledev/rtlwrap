@@ -118,11 +118,16 @@ Arabic in Claude Code on Warp for macOS, which is where it has been tested:
 - **Numbers and code** stay in one piece inside Arabic: `20-30`, `2026-12-24`,
   `100%`, `+20`, `foo()`, `/usr/bin`, `--flag`.
 - **Brackets** are no longer reversed in current Warp releases.
-- **Arrows** such as `→` point the way the Arabic text reads.
+- **Arrows** such as `→` point the way the Arabic text reads, and the steps of a
+  path such as `Settings ← General ← About` in an Arabic sentence follow each other
+  from right to left. English lines, code and copied text are not touched.
 - **Left and Right keys** cross لا and emoji as one character.
 
-Two defaults differ from ofirmgr's version: a row takes its direction from its
-first word (`--rtl` forces RTL), and the keyboard-language label is off.
+- **Sentences that open in English**, such as `CBOR parser مكتوب بالإيد`, read
+  right to left, and every row of a wrapped sentence stays on the same side.
+
+Two defaults differ from ofirmgr's version: direction follows the language of the
+sentence (`--rtl` forces RTL), and the keyboard-language label is off.
 
 ## Why
 
@@ -177,18 +182,20 @@ A running program keeps the version it started with: restart it after updating.
 
 ### Text direction
 
-Each row takes its direction from its first word: a row starting in Arabic or
-Hebrew is right-aligned, and one starting in English or code stays on the left.
+Direction follows the sentence, not only its first word. An Arabic sentence is
+right-aligned even when it opens with an English name, and a sentence wrapped
+over several rows keeps one direction. English sentences quoting an Arabic word,
+code, diffs and file listings stay on the left. So does a line you are typing, if
+it starts in English: it turns around once sent, not under the caret.
 
-To make every row that contains Arabic or Hebrew right-to-left, including ones
-that start with an English prefix such as `Option A:`, use:
+Two options change this:
 
 ```sh
-rtlwrap --rtl claude
+rtlwrap --rtl claude             # every sentence containing Arabic or Hebrew
+rtlwrap --auto-direction claude  # each row by its first word, as before
 ```
 
-This also turns around code and UI rows that merely contain an Arabic word.
-English-only rows are never affected. See
+`--rtl` also turns around code and UI rows that merely contain an Arabic word. See
 [rendering limits](docs/limitations.md#redraw-heavy--interactive-apps).
 
 ### Copy original text on macOS

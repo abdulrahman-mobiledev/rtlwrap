@@ -53,7 +53,7 @@ func unshapeSpan(visual []rune) string {
 		return ""
 	}
 	base := guessBase(bases)
-	hints := bidiHints(bases, false, true)
+	hints := bidiHints(bases, base, true)
 	// Mirroring only: joining and ligatures must not be applied again.
 	vis, _ := fribidi.LogicalToVisual(fribidi.DefaultFlags&^(fribidi.ShapeArabPres|fribidi.ShapeArabLiga), hints, &base)
 	var sb strings.Builder
@@ -72,10 +72,10 @@ func unshapeSpan(visual []rune) string {
 	return sb.String()
 }
 
-// guessBase infers the base direction of a visual line. An RTL paragraph starts,
-// at the right, with an RTL character; an LTR one starts, at the left, with an
-// LTR character. When both hold, the wide left margin of a right-aligned row
-// decides.
+// guessBase infers the base direction of a visual line. Only an RTL paragraph
+// has an RTL character at the left, and an LTR one has an LTR character there.
+// The end of an RTL paragraph can be one too; then the wide left margin of a
+// right-aligned row decides.
 func guessBase(visual []rune) fribidi.ParType {
 	first, last, indent := 0, 0, 0 // 1 LTR, 2 RTL
 	for i, r := range visual {
@@ -95,7 +95,7 @@ func guessBase(visual []rune) fribidi.ParType {
 			last = d
 		}
 	}
-	if last == 2 && (first == 2 || indent > 4) {
+	if first == 2 || last == 2 && indent > 4 {
 		return fribidi.ParType(fribidi.RTL)
 	}
 	return fribidi.ParType(fribidi.LTR)

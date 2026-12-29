@@ -19,7 +19,7 @@ func TestExplicitRTLAcrossRenderers(t *testing.T) {
 			if mode == "pipe" {
 				d = newDispatcher(&out, 80, 4)
 			}
-			d.setRTL(true)
+			d.setDirection(shape.AllRTL)
 			if mode == "alternate" {
 				_, _ = d.Write([]byte("\x1b[?1049h"))
 			}

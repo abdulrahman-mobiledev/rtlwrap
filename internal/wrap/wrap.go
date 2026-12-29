@@ -14,6 +14,7 @@ import (
 	"github.com/Har2yQn78/rtlwrap/internal/clipboard"
 	"github.com/Har2yQn78/rtlwrap/internal/copytext"
 	"github.com/Har2yQn78/rtlwrap/internal/inputlang"
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 	"github.com/creack/pty"
 	"golang.org/x/term"
 )
@@ -26,10 +27,10 @@ func Run(argv []string) error {
 }
 
 // Options controls rendering and integration with host clipboard and input handling.
-// The zero value uses RTL direction for rows containing RTL text and enables copy
+// The zero value takes each row's direction from its first word and enables copy
 // restoration and Hebrew arrow navigation on macOS when available.
 type Options struct {
-	AutoDirection     bool // Use the first strong character instead of the default RTL override.
+	Direction         shape.Direction
 	RestoreCopy       bool // Require restoration instead of falling back if unavailable.
 	DisableCopy       bool
 	SwapArrows        bool // Swap Left/Right arrows unconditionally.
@@ -105,7 +106,7 @@ func RunWithOptions(argv []string, options Options) error {
 	} else {
 		d = newDispatcher(os.Stdout, cols, rows)
 	}
-	d.setRTL(!options.AutoDirection)
+	d.setDirection(options.Direction)
 	if copies != nil {
 		d.observeRows(copies.Add)
 	}

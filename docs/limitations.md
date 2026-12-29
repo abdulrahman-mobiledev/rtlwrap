@@ -43,14 +43,25 @@ full-width TUI box, for instance — has no room to shift and stays put, so text
 inside such a box is still left-aligned within it. The non-TTY fallback does
 not align at all.
 
-By default a row takes its direction from its first strong character. `--rtl`
-overrides that on rows containing strong RTL characters, so English headings such
-as `Option A:` do not make Hebrew prose LTR; English-only rows remain automatic.
-`--auto-direction` explicitly selects the default. The override applies to mixed-language UI and code rows
-too; rtlwrap cannot identify prose from the terminal grid. Each physical row is
-still resolved independently: soft-wrapped paragraphs are not reconstructed,
-and an English-only continuation does not inherit RTL direction. In the non-TTY
-fallback, the option buffers plain text until a control/ANSI boundary or EOF;
+By default the direction follows the sentence. Text starting with an RTL word is
+RTL. Text starting with a Latin one is RTL too when its remaining words show an
+RTL sentence, leaving out quotations, call arguments, comments, diffs and
+listings (`internal/shape/direction.go`). This is a guess from the words: an
+unquoted Arabic argument, as in `echo مرحبا بك`, looks like a sentence. `--rtl`
+makes all text containing RTL characters RTL, code and UI rows included, and
+`--auto-direction` goes by the first strong character of each row.
+
+Except with `--auto-direction`, rows wrapped from one paragraph share a direction,
+English-only ones included. The grid does not record wrapping, so a row counts as
+a continuation when it is not a list item, is indented at least as far as the
+paragraph, and its first word would not have fitted on the row above. A program
+that wraps well short of the terminal's width is therefore still resolved row by
+row. Rows already in the scrollback are not repainted, so a paragraph whose first
+rows scrolled away before any RTL text arrived keeps those on the left.
+
+The row being edited goes by its first word, so that the caret does not cross the
+screen while typing. In the non-TTY
+fallback, `--rtl` buffers plain text until a control/ANSI boundary or EOF;
 ANSI boundaries still split shaping, so colored mixed-language sentences may
 require terminal output for correct ordering.
 
@@ -120,7 +131,12 @@ Numbers with their signs, ranges, dates and arithmetic, and code tokens such as
 `foo()` or `/usr/bin`, are ordered as single units, which departs from the
 Unicode algorithm on purpose. In right-to-left text a forward arrow (`→`) is
 drawn as `←` unless the row shows other arrows; copying restores the original
-when the row is still in the store.
+when the row is still in the store. A left arrow (`←`) between spaces separates
+the steps of a path in an Arabic row, so `Settings ← General` reads from right to
+left; the algorithm would keep it left to right, with the arrow pointing back at
+the previous step. Rows outside an Arabic paragraph, rows that also show another
+arrow, and mostly English sentences are left alone. An assignment such as `x ← 5`
+inside an Arabic sentence cannot be told from a path and is ordered like one.
 
 **Remaining gaps:**
 

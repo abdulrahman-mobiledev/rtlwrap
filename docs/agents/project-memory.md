@@ -3,7 +3,11 @@
 > **This fork** differs from the notes below: `MirrorForHost` compensates for
 > bracket mirroring only with `RTLWRAP_PREMIRROR=1`, because Warp
 > v0.2026.11.18 paints brackets as sent (checked by screenshot, 2026-12-24);
-> first-word direction is the default (`cmd/rtlwrap/main.go`); and
+> direction follows the sentence by default (`shape.Sentence`, chosen in
+> `cmd/rtlwrap/main.go`; rules in `internal/shape/direction.go`) and is shared by
+> the rows of a wrapped paragraph (`internal/termstate/paragraph.go`), replacing
+> the RTL default and "rows remain independent" below; verified by driving Claude
+> Code 2.1.358 in a 116-column pty, 2026-12-28; and
 > `internal/wrap/wrap.go` does not start the keyboard-language label.
 
 Durable repository knowledge only. Re-check current code, config, and dirty state before treating
@@ -108,3 +112,7 @@ document here.
   arrows still fall back to `inputlang.Current()`. Verified by `TestLanguageBadgeFollowsDrawnCaret`
   and a pty run of `rtlwrap kiro-cli` (badge above the caret, also after typing `שלום abc`) on
   2026-11-10.
+- `separateSteps` (`internal/shape/atoms.go`) gives a spaced `←` an Arabic bidi class (via U+061B, which
+  does not join) in RTL rows only. Rows without RTL text and with an `Auto` base must stay byte-identical;
+  `TestArrowsLeaveEnglishAlone` guards it. Compared with the previous build on 85,028 real reply lines on
+  2026-12-29, only Arabic rows with such an arrow changed.

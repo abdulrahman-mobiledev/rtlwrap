@@ -7,6 +7,7 @@ import (
 	"os/exec"
 
 	"github.com/Har2yQn78/rtlwrap/internal/setup"
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 	"github.com/Har2yQn78/rtlwrap/internal/wrap"
 )
 
@@ -22,16 +23,17 @@ func main() {
 		}
 		return
 	}
-	// Rows keep the direction of their first word: forcing RTL would turn around
-	// English and code lines that merely contain an Arabic word.
-	options := wrap.Options{AutoDirection: true}
+	// Forcing RTL would turn around English and code lines that merely contain an
+	// Arabic word, and going by the first word scrambles Arabic sentences that
+	// open with an English one.
+	options := wrap.Options{Direction: shape.Sentence}
 	for len(args) > 0 {
 		consumed := true
 		switch args[0] {
 		case "--rtl":
-			options.AutoDirection = false
+			options.Direction = shape.AllRTL
 		case "--auto-direction":
-			options.AutoDirection = true
+			options.Direction = shape.FirstWord
 		case "--restore-copy":
 			options.RestoreCopy = true
 		case "--no-restore-copy":

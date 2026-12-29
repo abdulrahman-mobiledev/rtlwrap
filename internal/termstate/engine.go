@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 	"github.com/Har2yQn78/rtlwrap/internal/vt10x"
 )
 
@@ -33,8 +34,9 @@ type Engine struct {
 	scrolled     [][]vt10x.Glyph // rows pushed off the top since the last render, oldest first
 	rowObserver  func(logical, visual []rune, visualToLogical []int)
 	language     string
-	forceRTL     bool
-	badgeRow     int // one-based; zero means no label is on screen
+	direction    shape.Direction
+	above        *paragraph // the one the last row to scroll off belongs to, nil if none
+	badgeRow     int        // one-based; zero means no label is on screen
 	badgeLine    string
 	owned        []bool                // rows whose contents are known, excluding pre-existing shell output
 	synchronized bool                  // apply child updates without displaying an incomplete frame
@@ -52,9 +54,9 @@ func (e *Engine) SetSynchronizedOutput(enabled bool) { e.synchronized = enabled 
 // SetLanguage selects the display-only input label. Render with Write(nil).
 func (e *Engine) SetLanguage(language string) { e.language = language }
 
-// SetRTL selects RTL paragraph direction for rows containing RTL text.
+// SetDirection selects how the direction of rows holding RTL text is chosen.
 // Call before Write.
-func (e *Engine) SetRTL(enabled bool) { e.forceRTL = enabled }
+func (e *Engine) SetDirection(d shape.Direction) { e.direction = d }
 
 func (e *Engine) eraseBadge(buf *bytes.Buffer) {
 	if e.badgeRow == 0 {
@@ -137,10 +139,11 @@ func NewInline(w io.Writer, cols, rows, startRow int) *Engine {
 func (e *Engine) seedPrev() {
 	e.vt.Lock()
 	defer e.vt.Unlock()
-	for y := 0; y < e.rows; y++ {
-		e.prev[y], _, _ = e.renderRow(y, e.cols)
-	}
 	e.scrolled = nil
+	bases := e.bases(nil, e.cols, e.rows)
+	for y := 0; y < e.rows; y++ {
+		e.prev[y], _, _ = e.renderRow(y, e.cols, bases[y])
+	}
 }
 
 // Invalidate forgets what the screen is assumed to show, so the next render
@@ -150,6 +153,7 @@ func (e *Engine) seedPrev() {
 func (e *Engine) Invalidate() {
 	e.prev = make([]string, e.rows)
 	e.owned = nil // The child explicitly took ownership of the whole screen.
+	e.above = nil
 }
 
 // Resize resizes the virtual terminal and forces a full repaint next render.
@@ -163,6 +167,7 @@ func (e *Engine) Resize(cols, rows int) {
 	e.cols, e.rows = cols, rows
 	e.prev = make([]string, rows)
 	e.scrolled = nil // the resize itself reflowed both screens
+	e.above = nil
 	if e.inline {
 		e.owned = make([]bool, rows)
 		// Take the reflowed grid as already on screen rather than repainting
@@ -206,11 +211,12 @@ func (e *Engine) render() error {
 	// scroll, so they enter its scrollback exactly as the user would have seen
 	// them — including a burst that scrolled more rows than the screen holds,
 	// where no amount of repainting could recover them.
-	if len(e.scrolled) > 0 {
-		out := e.scrolled
-		e.scrolled = nil
-		for _, cells := range out {
-			line, _, _ := e.renderCells(cells, cols, 0)
+	out := e.scrolled
+	e.scrolled = nil
+	bases := e.bases(out, cols, rows)
+	if len(out) > 0 {
+		for i, cells := range out {
+			line, _, _ := e.renderCells(cells, cols, 0, bases[i])
 			if line != e.prev[0] { // already on the top row: no need to repaint
 				buf.WriteString("\x1b[1;1H\x1b[2K")
 				buf.WriteString(line)
@@ -228,7 +234,7 @@ func (e *Engine) render() error {
 	caretMaps := make([]rowCarets, rows) // logical insertion boundaries to visual columns
 	pads := make([]int, rows)            // per-row left pad of a right-aligned RTL row
 	for y := 0; y < rows; y++ {
-		line, carets, pad := e.renderRow(y, cols)
+		line, carets, pad := e.renderRow(y, cols, bases[len(out)+y])
 		caretMaps[y], pads[y] = carets, pad
 		if line == e.prev[y] {
 			continue
@@ -306,17 +312,22 @@ func (e *Engine) drawnCaret(cols, rows int) (x, y int, ok bool) {
 
 // renderRow builds the SGR-encoded visual string for grid row y and returns it
 // with that row's logical insertion-boundary map.
-func (e *Engine) renderRow(y, cols int) (string, rowCarets, int) {
-	cells := make([]vt10x.Glyph, cols)
-	for x := 0; x < cols; x++ {
-		cells[x] = e.vt.Cell(x, y)
-	}
+func (e *Engine) renderRow(y, cols int, base shape.Base) (string, rowCarets, int) {
+	cells := e.gridRow(y, cols)
 	// Spaces before the insertion point belong to the editable text, too.
 	minUsed := 0
 	if cur := e.vt.Cursor(); cur.Y == y {
 		minUsed = min(cur.X, cols)
 	}
-	return e.renderCells(cells, cols, minUsed)
+	return e.renderCells(cells, cols, minUsed, base)
+}
+
+func (e *Engine) gridRow(y, cols int) []vt10x.Glyph {
+	cells := make([]vt10x.Glyph, cols)
+	for x := range cells {
+		cells[x] = e.vt.Cell(x, y)
+	}
+	return cells
 }
 
 // renderCells builds the SGR-encoded visual string for one row of glyphs (from
@@ -334,7 +345,7 @@ func (e *Engine) renderRow(y, cols int) (string, rowCarets, int) {
 // line is printed pad cells in from the left so it ends at the right edge,
 // which is where a bidi-aware renderer puts an RTL paragraph. The pad is a
 // cursor-forward move over the just-cleared row, so it paints nothing itself.
-func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int) (string, rowCarets, int) {
+func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int, base shape.Base) (string, rowCarets, int) {
 	type attr struct {
 		fg, bg vt10x.Color
 		mode   int16
@@ -372,7 +383,7 @@ func (e *Engine) renderCells(cells []vt10x.Glyph, cols, minUsed int) (string, ro
 		x += w - 1
 	}
 
-	l := layoutRow(logical[:used], combs, e.forceRTL)
+	l := layoutRow(logical[:used], e.direction, base)
 	if e.rowObserver != nil {
 		e.rowObserver(l.withCombs(logical[:used], combs))
 	}

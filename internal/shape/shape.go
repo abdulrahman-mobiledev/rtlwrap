@@ -20,21 +20,30 @@ func Shape(s string) string {
 // ShapeWithRTL forces an RTL base direction for lines containing RTL text.
 // Lines without RTL characters retain their automatic direction.
 func ShapeWithRTL(s string, forceRTL bool) string {
+	if forceRTL {
+		return ShapeIn(s, AllRTL)
+	}
+	return ShapeIn(s, FirstWord)
+}
+
+// ShapeIn is Shape with each line's direction chosen by d.
+func ShapeIn(s string, d Direction) string {
 	if s == "" {
 		return s
 	}
 	lines := strings.Split(s, "\n")
 	for i, line := range lines {
-		lines[i] = shapeLine(line, forceRTL)
+		lines[i] = shapeLine(line, d)
 	}
 	return strings.Join(lines, "\n")
 }
 
-func shapeLine(line string, forceRTL bool) string {
+func shapeLine(line string, d Direction) string {
 	if line == "" {
 		return line
 	}
-	vis, _, _, _ := ShapeRunesLayoutWithRTL([]rune(line), forceRTL)
+	vis, _, _, _ := LayoutUnmirrored([]rune(line), d.Base(line))
+	MirrorForHost(vis)
 	// fribidi inserts zero-width U+FEFF fillers where a lam-alef ligature
 	// absorbed a character. They add a visible cell gap in some terminals and
 	// carry no meaning for display, so strip them here (Shape doesn't need the
@@ -83,30 +92,25 @@ func ShapeRunesLayout(logical []rune) (visual []rune, visualToLogical []int, rtl
 // ShapeRunesLayoutWithRTL applies an explicit RTL base to mixed-language rows,
 // preserving the visual mapping used for colors, copying, and caret placement.
 func ShapeRunesLayoutWithRTL(logical []rune, forceRTL bool) (visual []rune, visualToLogical []int, rtl bool, carets []int) {
-	visual, visualToLogical, rtl, carets = LayoutUnmirrored(logical, forceRTL)
+	base := Auto
+	if forceRTL {
+		base = AllRTL.Base(string(logical))
+	}
+	visual, visualToLogical, rtl, carets = LayoutUnmirrored(logical, base)
 	MirrorForHost(visual)
 	return
 }
 
-// LayoutUnmirrored is ShapeRunesLayoutWithRTL without the host's mirroring
+// LayoutUnmirrored is ShapeRunesLayout in a given base direction, which also
+// applies to a row without RTL text, and without the host's mirroring
 // correction, for callers assembling one row from several independently shaped
 // pieces. The host resolves mirroring over the whole row, so they must pass the
 // assembled row to MirrorForHost.
-func LayoutUnmirrored(logical []rune, forceRTL bool) (visual []rune, visualToLogical []int, rtl bool, carets []int) {
+func LayoutUnmirrored(logical []rune, base Base) (visual []rune, visualToLogical []int, rtl bool, carets []int) {
 	if len(logical) == 0 {
 		return nil, nil, false, []int{0}
 	}
-	base := fribidi.ParType(fribidi.ON) // auto-detect base direction
-	if forceRTL {
-		for _, r := range logical {
-			t := fribidi.GetBidiType(r)
-			if t == fribidi.RTL || t == fribidi.AL {
-				base = fribidi.ParType(fribidi.RTL)
-				break
-			}
-		}
-	}
-	hints := bidiHints(logical, base == fribidi.ParType(fribidi.RTL), false)
+	hints := bidiHints(logical, base, false)
 	vis, _ := fribidi.LogicalToVisual(fribidi.DefaultFlags, hints, &base)
 	for x, li := range vis.VisualToLogical {
 		if hints[li] != logical[li] {

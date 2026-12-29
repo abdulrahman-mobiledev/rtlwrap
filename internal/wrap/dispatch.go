@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Har2yQn78/rtlwrap/internal/parser"
+	"github.com/Har2yQn78/rtlwrap/internal/shape"
 	"github.com/Har2yQn78/rtlwrap/internal/termstate"
 )
 
@@ -22,7 +23,7 @@ type dispatcher struct {
 	buf          []byte // bytes accrued for the current consumer within one Write
 	rowObserver  func([]rune, []rune, []int)
 	language     string
-	forceRTL     bool
+	direction    shape.Direction
 	synchronized bool
 	syncTimer    *time.Timer
 	syncEpoch    uint64
@@ -131,12 +132,12 @@ func (d *dispatcher) observeRows(observer func([]rune, []rune, []int)) {
 	}
 }
 
-// setRTL configures all renderers before child output is consumed.
-func (d *dispatcher) setRTL(enabled bool) {
-	d.forceRTL = enabled
-	d.pipe.forceRTL = enabled
+// setDirection configures all renderers before child output is consumed.
+func (d *dispatcher) setDirection(direction shape.Direction) {
+	d.direction = direction
+	d.pipe.direction = direction
 	if d.main != nil {
-		d.main.SetRTL(enabled)
+		d.main.SetDirection(direction)
 	}
 }
 
@@ -286,7 +287,7 @@ func (d *dispatcher) setAlt(enter bool) error {
 		// Fresh engine per alt session: the real terminal just cleared to its
 		// alt buffer, so the grid starts blank and matches.
 		d.engine = termstate.New(d.out, d.cols, d.rows)
-		d.engine.SetRTL(d.forceRTL)
+		d.engine.SetDirection(d.direction)
 		d.engine.SetSynchronizedOutput(d.synchronized)
 		d.engine.SetRowObserver(d.rowObserver)
 		d.engine.SetLanguage(d.language)

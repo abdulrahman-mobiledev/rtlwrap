@@ -12,16 +12,16 @@ type rowLayout struct {
 	toLogical []int       // logical index per visual rune, -1 for an added blank
 	blank     map[int]int // logical index whose attributes an added blank takes
 	rtl       bool        // the row is an RTL paragraph
-	forceRTL  bool        // any row holding RTL text is one
 	endRTL    bool        // the last logical rune is RTL
 }
 
 // layoutRow shapes and reorders a row. A table row is not a sentence: ordering
 // it as one swaps its columns, moves it to the right edge, and lets every
 // lam-alef ligature shorten it, each row differently. Its separators therefore
-// stay in place and each cell is laid out as its own paragraph.
-func layoutRow(logical []rune, combs []string, forceRTL bool) rowLayout {
-	l := rowLayout{forceRTL: forceRTL, blank: map[int]int{}}
+// stay in place and each cell is laid out as its own paragraph, in a direction
+// chosen by policy. Any other row is part of a paragraph whose direction is base.
+func layoutRow(logical []rune, policy shape.Direction, base shape.Base) rowLayout {
+	l := rowLayout{blank: map[int]int{}}
 	seps := shape.TableSeparators(logical)
 	if seps == nil {
 		// The branches of a tree line up between rows, so they stay in place too.
@@ -30,11 +30,14 @@ func layoutRow(logical []rune, combs []string, forceRTL bool) rowLayout {
 			l.visual = append(l.visual, logical[i])
 			l.toLogical = append(l.toLogical, i)
 		}
-		l.rtl = l.add(logical[n:], n) && n == 0
+		if n > 0 && policy != shape.AllRTL {
+			base = shape.Auto
+		}
+		l.rtl = l.add(logical[n:], n, base) && n == 0
 	} else {
 		start := 0
 		for _, sep := range append(seps, len(logical)) {
-			l.addCell(logical[start:sep], start)
+			l.addCell(logical[start:sep], start, policy)
 			if sep < len(logical) {
 				l.visual = append(l.visual, logical[sep])
 				l.toLogical = append(l.toLogical, sep)
@@ -48,8 +51,8 @@ func layoutRow(logical []rune, combs []string, forceRTL bool) rowLayout {
 }
 
 // add appends one paragraph and reports whether its base direction is RTL.
-func (l *rowLayout) add(logical []rune, offset int) bool {
-	vis, v2l, rtl, carets := shape.LayoutUnmirrored(logical, l.forceRTL)
+func (l *rowLayout) add(logical []rune, offset int, base shape.Base) bool {
+	vis, v2l, rtl, carets := shape.LayoutUnmirrored(logical, base)
 	l.visual = append(l.visual, vis...)
 	for _, li := range v2l {
 		l.toLogical = append(l.toLogical, offset+li)
@@ -61,12 +64,12 @@ func (l *rowLayout) add(logical []rune, offset int) bool {
 
 // addCell appends a table cell at its full width: blanks replace the columns
 // lost to ligatures, on the side where the text ends.
-func (l *rowLayout) addCell(logical []rune, offset int) {
+func (l *rowLayout) addCell(logical []rune, offset int, policy shape.Direction) {
 	if len(logical) == 0 {
 		return
 	}
-	cell := rowLayout{forceRTL: l.forceRTL}
-	rtl := cell.add(logical, offset)
+	var cell rowLayout
+	rtl := cell.add(logical, offset, policy.Base(string(logical)))
 	l.endRTL = cell.endRTL
 	lost := 0
 	for _, r := range cell.visual {
