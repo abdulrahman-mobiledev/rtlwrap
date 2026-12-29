@@ -50,13 +50,54 @@ func TestSeparateNumbersFollowTheText(t *testing.T) {
 func TestAttachedArabicPrefix(t *testing.T) {
 	for in, want := range map[string]string{
 		"في foo() و/Users/me و--flag بقوا": "--flagﻭ /Users/meﻭ foo()",
-		"الزيادة و+20 هنا":                   "+20ﻭ",
-		"استخدم بـ--flag هنا":                "--flag",
-		"و20-30 يوم":                         "20-30ﻭ",
-		"فروع (├──) هنا":                     "(├──)",
-		"افتح ملف.txt هنا":                   "txt.ﻒﻠﻣ",
+		"الزيادة و+20 هنا":                 "+20ﻭ",
+		"استخدم بـ--flag هنا":              "--flag",
+		"و20-30 يوم":                       "20-30ﻭ",
+		"فروع (├──) هنا":                   "(├──)",
+		"افتح ملف.txt هنا":                 "txt.ﻒﻠﻣ",
 	} {
 		if got := Shape(in); !strings.Contains(got, want) {
+			t.Errorf("%q displayed as %q, want %q in it", in, got, want)
+		}
+	}
+}
+
+// A quotation holding Arabic opens on its right, whatever its first word is. One
+// holding only Latin text or code stays as written.
+func TestQuotesAroundMixedText(t *testing.T) {
+	for in, want := range map[string]string{
+		`بمعنى "x قيمتها 5"، هنا`:         `"5 ﺎﻬﺘﻤﻴﻗ x" ﻰﻨﻌﻤﺑ`,
+		`قول "امسح foo" دلوقتي`:           `"foo ﺢﺴﻣﺍ" ﻝﻮﻗ`,
+		`افتح "Save As" هنا`:              `"Save As"`,
+		`شغل --name="my file" هنا`:        `--name="my file"`,
+		`شغل git commit -m "a b" و تمام`:  `git commit -m "a b"`,
+		`الملف "foo.go" و "bar baz" تمام`: `"bar baz" ﻭ "foo.go"`,
+	} {
+		got := ShapeIn(in, Sentence)
+		if !strings.Contains(got, want) {
+			t.Errorf("%q displayed as %q, want %q in it", in, got, want)
+		}
+		if back := strings.TrimSpace(Unshape(strings.Repeat(" ", 20) + got)); back != in {
+			t.Errorf("Unshape(%q) = %q, want %q", got, back, in)
+		}
+	}
+	const english = `He said "x is 5" and "مرحبا x" there`
+	if got := ShapeIn(english, Sentence); !strings.HasPrefix(got, `He said "x is 5" and "`) || !strings.HasSuffix(got, `" there`) {
+		t.Errorf("%q displayed as %q", english, got)
+	}
+}
+
+// An arrow with nothing after it is the sign itself, not a step forward.
+func TestLoneArrowKeepsItsShape(t *testing.T) {
+	for in, want := range map[string]string{
+		"أسهم تانية زي →.":    "→",
+		"السهم (→) هنا":       "→",
+		"السهم →، وبعدين":     "→",
+		"خطوة أولى → خطوة":    "←",
+		"خطوة أولى → (خطوة)":  "←",
+		"السطر اللي بيكمل → ": "←",
+	} {
+		if got := ShapeIn(in, Sentence); !strings.Contains(got, want) {
 			t.Errorf("%q displayed as %q, want %q in it", in, got, want)
 		}
 	}

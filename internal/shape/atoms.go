@@ -70,6 +70,14 @@ func bidiHints(logical []rune, base Base, visual bool) []rune {
 		}
 		start += proclitic(logical[start:end])
 		if from, to := codeToken(logical[start:end]); to > from {
+			// A quotation holding RTL text is not part of the word at its edge.
+			if n := count(logical[start+from:start+to], '"'); n == 1 {
+				if logical[start+from] == '"' && quotesRTL(logical[start+from+1:], 1) {
+					from++
+				} else if logical[start+to-1] == '"' && quotesRTL(logical[:start+to-1], -1) {
+					to--
+				}
+			}
 			for i := start + from; i < start+to; i++ {
 				if strong(logical[i]) == 0 && !isBraille(logical[i]) {
 					out[i] = latinLetter
@@ -218,6 +226,21 @@ func codeToken(word []rune) (from, to int) {
 	return from, to
 }
 
+// quotesRTL reports whether the quotation at the start of s, or at its end when
+// step is -1, holds RTL text.
+func quotesRTL(s []rune, step int) bool {
+	i := 0
+	if step < 0 {
+		i = len(s) - 1
+	}
+	for ; i >= 0 && i < len(s) && s[i] != '"'; i += step {
+		if IsRTL(s[i]) {
+			return true
+		}
+	}
+	return false
+}
+
 func closing(r rune) rune { return pair(r, "([{<«“", ")]}>»”") }
 func opening(r rune) rune { return pair(r, ")]}>»”", "([{<«“") }
 
@@ -324,7 +347,8 @@ var forward = map[rune]rune{
 
 // turnArrows flips the forward arrows of vis that sit in right-to-left text. A
 // row that also shows another arrow is naming directions or keys, so its arrows
-// are left as they are.
+// are left as they are, and so is an arrow that punctuation follows: it is the
+// sign itself, as in "(→)", and leads nowhere.
 func turnArrows(logical []rune, vis *fribidi.Visual) {
 	for _, r := range logical {
 		if strings.ContainsRune("←↑↓⬅⬆⬇", r) {
@@ -332,6 +356,9 @@ func turnArrows(logical []rune, vis *fribidi.Visual) {
 		}
 	}
 	for x, li := range vis.VisualToLogical {
+		if li+1 < len(logical) && strings.ContainsRune(".,:;!?…،؛؟)]}»”\"'", logical[li+1]) {
+			continue
+		}
 		if to, ok := forward[logical[li]]; ok && vis.EmbeddingLevels[li]%2 == 1 {
 			vis.Str[x] = to
 		}
